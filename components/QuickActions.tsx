@@ -93,8 +93,27 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
   const [sanatarRecords, setSanatarRecords] = useState<any[]>([
     { id: 'record-1', centerName: 'سنتر الرياض', groupId: 'all', amount: 1500, date: new Date().toISOString().split('T')[0] },
   ]);
-  // New: pure centers list (name only, from centers table)
+  // Pure centers list (name only, from centers table)
   const [centersList, setCentersList] = useState<any[]>([]);
+  // السناتر المسجلة لدينا في النظام
+  const defaultSystemCenters = [
+    'سنتر النور',
+    'سنتر المعرفة',
+    'سنتر الفردوس',
+    'سنتر العلوم',
+    'سنتر الأمل',
+    'سنتر الرشيد',
+    'سنتر المستقبل',
+    'سنتر الإبداع',
+  ];
+  const [centerLinks, setCenterLinks] = useState<Record<string, string>>({});
+  const [linkCenterTarget, setLinkCenterTarget] = useState<any | null>(null);
+  const [selectedLinkCenter, setSelectedLinkCenter] = useState<string>('');
+  const [customLinkCenter, setCustomLinkCenter] = useState<string>('');
+  const [linkSaving, setLinkSaving] = useState(false);
+  const [paymentTarget, setPaymentTarget] = useState<any | null>(null);
+  const [quickPaymentAmount, setQuickPaymentAmount] = useState<string>('');
+  const [paymentSaving, setPaymentSaving] = useState(false);
 
   // 2. Add Exam
   const [examName, setExamName] = useState('');
@@ -341,6 +360,156 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     }
   };
 
+  // Center link handlers
+  const openLinkCenterModal = (center: any) => {
+    setLinkCenterTarget(center);
+    const existing = centerLinks[center.name] || center.linkedCenter || '';
+    if (defaultSystemCenters.includes(existing)) {
+      setSelectedLinkCenter(existing);
+      setCustomLinkCenter('');
+    } else if (existing) {
+      setSelectedLinkCenter('custom');
+      setCustomLinkCenter(existing);
+    } else {
+      setSelectedLinkCenter('');
+      setCustomLinkCenter('');
+    }
+  };
+
+  const handleConfirmLinkCenter = async () => {
+    if (!linkCenterTarget) return;
+    const finalCenter = selectedLinkCenter === 'custom' ? customLinkCenter.trim() : selectedLinkCenter.trim();
+    if (!finalCenter) {
+      setErrorMsg('يرجى اختيار أو كتابة السنتر المراد الربط به');
+      return;
+    }
+
+    setLinkSaving(true);
+    try {
+      const updated = { ...centerLinks, [linkCenterTarget.name]: finalCenter };
+      setCenterLinks(updated);
+      localStorage.setItem('mimi_center_links', JSON.stringify(updated));
+
+      setCentersList((prev) =>
+        prev.map((c) => (c.name === linkCenterTarget.name ? { ...c, linkedCenter: finalCenter } : c))
+      );
+
+      const formData = new FormData();
+      formData.append('action', 'linkCenter');
+      formData.append('centerName', linkCenterTarget.name);
+      formData.append('linkedCenter', finalCenter);
+      fetch('https://phpcolour.com/social/social1/mimi/api.php', { method: 'POST', body: formData }).catch(() => {});
+
+      setSuccessMsg(`تم ربط "${linkCenterTarget.name}" بـ "${finalCenter}" بنجاح 🔗`);
+      setLinkCenterTarget(null);
+    } catch {
+      setErrorMsg('فشل حفظ الربط');
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
+  const handleUnlinkCenter = async () => {
+    if (!linkCenterTarget) return;
+    setLinkSaving(true);
+    try {
+      const updated = { ...centerLinks };
+      delete updated[linkCenterTarget.name];
+      setCenterLinks(updated);
+      localStorage.setItem('mimi_center_links', JSON.stringify(updated));
+
+      setCentersList((prev) =>
+        prev.map((c) => (c.name === linkCenterTarget.name ? { ...c, linkedCenter: '' } : c))
+      );
+
+      const formData = new FormData();
+      formData.append('action', 'linkCenter');
+      formData.append('centerName', linkCenterTarget.name);
+      formData.append('linkedCenter', '');
+      fetch('https://phpcolour.com/social/social1/mimi/api.php', { method: 'POST', body: formData }).catch(() => {});
+
+      setSuccessMsg(`تم فك ربط "${linkCenterTarget.name}" بنجاح`);
+      setLinkCenterTarget(null);
+    } catch {
+      setErrorMsg('فشل فك الربط');
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
+  // Quick Payment (حسابات) handlers
+  const openQuickPaymentModal = (center: any) => {
+    setPaymentTarget(center);
+    setQuickPaymentAmount('');
+    setErrorMsg('');
+    setSuccessMsg('');
+  };
+
+  const handleConfirmQuickPayment = async () => {
+    if (!paymentTarget) return;
+    const cleanAmount = Number(quickPaymentAmount);
+    if (!quickPaymentAmount || isNaN(cleanAmount) || cleanAmount <= 0) {
+      setErrorMsg('يرجى إدخال مبلغ صحيح');
+      return;
+    }
+
+    setPaymentSaving(true);
+    const now = new Date();
+    const todayDate = now.toISOString().split('T')[0];
+    const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const teacherName = currentUser?.name || currentUser?.username || 'المعلم';
+
+    try {
+      const formData = new FormData();
+      formData.append('action', 'addSanatar');
+      formData.append('centerName', paymentTarget.name);
+      formData.append('amount', String(cleanAmount));
+      formData.append('date', todayDate);
+      formData.append('time', timeStr);
+      formData.append('note', `دفع المدرس ${teacherName} للسنتر`);
+      formData.append('teacherUsername', currentUser?.teacherUsername || currentUser?.username || '');
+
+      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+
+      const newRecord = {
+        id: data.recordId || `record-${Date.now()}`,
+        centerName: paymentTarget.name,
+        groupId: null,
+        amount: cleanAmount,
+        date: todayDate,
+        time: timeStr,
+        note: `دفع المدرس ${teacherName} للسنتر`,
+        teacherUsername: currentUser?.username,
+      };
+
+      setSanatarRecords((prev) => [newRecord, ...prev]);
+      setSuccessMsg(`تم تسجيل دفع ${cleanAmount.toLocaleString()} جنيه للسنتر (${paymentTarget.name}) بنجاح في ${todayDate} الساعة ${timeStr} 💰`);
+      setPaymentTarget(null);
+      setQuickPaymentAmount('');
+    } catch {
+      const fallbackRecord = {
+        id: `record-${Date.now()}`,
+        centerName: paymentTarget.name,
+        groupId: null,
+        amount: cleanAmount,
+        date: todayDate,
+        time: timeStr,
+        note: `دفع المدرس ${teacherName} للسنتر`,
+        teacherUsername: currentUser?.username,
+      };
+      setSanatarRecords((prev) => [fallbackRecord, ...prev]);
+      setSuccessMsg(`تم تسجيل دفعة ${cleanAmount.toLocaleString()} جنيه للسنتر (${paymentTarget.name}) محلياً 💰`);
+      setPaymentTarget(null);
+      setQuickPaymentAmount('');
+    } finally {
+      setPaymentSaving(false);
+    }
+  };
+
   const parseHomeworkQuestions = (hw: any) => {
     if (Array.isArray(hw.questions)) return hw.questions;
     if (typeof hw.questions === 'string') {
@@ -502,6 +671,15 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
 
         const loadedCenters = Array.isArray(data.centersList) ? data.centersList : [];
         setCentersList(loadedCenters);
+        const linksFromData: Record<string, string> = {};
+        loadedCenters.forEach((c: any) => {
+          if (c.linkedCenter) {
+            linksFromData[c.name] = c.linkedCenter;
+          }
+        });
+        if (Object.keys(linksFromData).length > 0) {
+          setCenterLinks((prev) => ({ ...prev, ...linksFromData }));
+        }
       }
     } catch (err) {
       console.error('Failed to load DB details for quick action modals', err);
@@ -514,6 +692,12 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     const stored = localStorage.getItem('mimi_user');
     if (stored) {
       setCurrentUser(JSON.parse(stored));
+    }
+    const storedLinks = localStorage.getItem('mimi_center_links');
+    if (storedLinks) {
+      try {
+        setCenterLinks(JSON.parse(storedLinks));
+      } catch (e) {}
     }
   }, []);
 
@@ -1884,26 +2068,59 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                   </div>
 
                   <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 p-4">
-                    <label className="block text-xs font-black text-zinc-700 dark:text-zinc-300 mb-3">السناتر المسجلة في النظام</label>
+                    <div className="flex items-center justify-between mb-3">
+                      <label className="text-xs font-black text-zinc-700 dark:text-zinc-300">السناتر المسجلة في النظام</label>
+                      <span className="text-[11px] font-bold text-zinc-400">({centersList.length} سنتر)</span>
+                    </div>
                     {centersList.length === 0 ? (
                       <p className="text-center text-xs font-bold text-zinc-400 py-4">لا توجد سناتر مسجلة بعد</p>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {centersList.map((c: any) => (
-                          <div
-                            key={c.id}
-                            className="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2"
-                          >
-                            <span className="text-xs font-black text-zinc-800 dark:text-zinc-200">{c.name}</span>
-                            <button
-                              type="button"
-                              onClick={() => { setRecCenterName(c.name); setSanatarTab('record'); }}
-                              className="text-[10px] font-black text-blue-600 hover:underline cursor-pointer"
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {centersList.map((c: any) => {
+                          const linked = centerLinks[c.name] || c.linkedCenter;
+                          return (
+                            <div
+                              key={c.id}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/80 p-3 hover:border-blue-300 dark:hover:border-zinc-700 transition-all shadow-xs"
                             >
-                              إضافة حساب
-                            </button>
-                          </div>
-                        ))}
+                              <div className="min-w-0 flex-1">
+                                <span className="text-xs font-black text-zinc-900 dark:text-white block truncate">{c.name}</span>
+                                {linked ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                    🔗 مربوط بـ: {linked}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-zinc-400 block mt-0.5">غير مربوط بسنتر محدد</span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => openLinkCenterModal(c)}
+                                  className="text-[10px] font-black px-2 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800/50 cursor-pointer transition-colors"
+                                  title="ربط السنتر بالسناتر المسجلة لدينا"
+                                >
+                                  🔗 ربط السنتر
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openQuickPaymentModal(c)}
+                                  className="text-[10px] font-black px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/50 cursor-pointer transition-colors"
+                                  title="تسجيل دفعة للسنتر"
+                                >
+                                  💰 حسابات
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setRecCenterName(c.name); setSanatarTab('record'); }}
+                                  className="text-[10px] font-black px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/50 cursor-pointer transition-colors"
+                                >
+                                  إضافة حساب
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1984,9 +2201,9 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                       <thead>
                         <tr className="border-b border-zinc-200 dark:border-zinc-800">
                           <th className="px-3 py-2 text-center font-black text-zinc-500 dark:text-zinc-400">السنتر</th>
-                          <th className="px-3 py-2 text-center font-black text-zinc-500 dark:text-zinc-400">المجموعة</th>
+                          <th className="px-3 py-2 text-center font-black text-zinc-500 dark:text-zinc-400">البيان / المجموعة</th>
                           <th className="px-3 py-2 text-center font-black text-zinc-500 dark:text-zinc-400">المبلغ</th>
-                          <th className="px-3 py-2 text-center font-black text-zinc-500 dark:text-zinc-400">التاريخ</th>
+                          <th className="px-3 py-2 text-center font-black text-zinc-500 dark:text-zinc-400">التاريخ والوقت</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1996,13 +2213,20 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                           </tr>
                         ) : (
                           sanatarRecords.map((record: any) => {
-                            const groupName = groups.find((g: any) => String(g.id) === String(record.groupId))?.name || 'كل المجموعات';
+                            const groupName = record.groupId
+                              ? (groups.find((g: any) => String(g.id) === String(record.groupId))?.name || `مجموعة ${record.groupId}`)
+                              : (record.note || 'دفعة حسابات');
                             return (
                               <tr key={record.id} className="border-b border-zinc-100 dark:border-zinc-800">
                                 <td className="px-3 py-2 text-center font-bold text-zinc-900 dark:text-white">{record.centerName}</td>
                                 <td className="px-3 py-2 text-center font-bold text-zinc-700 dark:text-zinc-300">{groupName}</td>
-                                <td className="px-3 py-2 text-center font-bold text-emerald-600 dark:text-emerald-400">{record.amount} ج</td>
-                                <td className="px-3 py-2 text-center font-bold text-zinc-700 dark:text-zinc-300">{record.date}</td>
+                                <td className="px-3 py-2 text-center font-black text-emerald-600 dark:text-emerald-400">{Number(record.amount || 0).toLocaleString()} ج</td>
+                                <td className="px-3 py-2 text-center font-bold text-zinc-700 dark:text-zinc-300">
+                                  <span>{record.date}</span>
+                                  {record.time && (
+                                    <span className="text-[10px] text-zinc-400 block font-medium" dir="ltr">{record.time}</span>
+                                  )}
+                                </td>
                               </tr>
                             );
                           })
@@ -2017,18 +2241,176 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                 <button
                   type="button"
                   onClick={() => setActiveModal(null)}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-blue-600 text-white font-bold py-2.5 cursor-pointer text-sm"
+                  className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 cursor-pointer text-sm"
                 >
-                  حفظ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveModal(null)}
-                  className="flex-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white hover:bg-slate-50 dark:bg-zinc-950 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300 font-bold py-2.5 cursor-pointer text-sm"
-                >
-                  إلغاء
+                  إغلاق
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          MODAL: ربط السنتر بالسناتر المسجلة لدينا
+          ======================================================== */}
+      {linkCenterTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 no-print animate-in fade-in">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4 animate-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
+              <div>
+                <h4 className="text-base font-black text-zinc-900 dark:text-white">ربط السنتر بالسناتر المسجلة لدينا</h4>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  السنتر: <strong className="text-blue-600 dark:text-blue-400">{linkCenterTarget.name}</strong>
+                </p>
+              </div>
+              <button
+                onClick={() => setLinkCenterTarget(null)}
+                className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer p-1"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <label className="block text-xs font-black text-zinc-700 dark:text-zinc-300">
+                اختر من السناتر المسجلة لدينا في النظام:
+              </label>
+              <select
+                value={selectedLinkCenter}
+                onChange={(e) => setSelectedLinkCenter(e.target.value)}
+                className="block w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 py-2.5 px-3 text-sm text-zinc-900 dark:text-white outline-none focus:border-purple-500 font-bold"
+              >
+                <option value="">-- اختر السنتر للربط --</option>
+                {defaultSystemCenters.map((sc) => (
+                  <option key={sc} value={sc}>{sc}</option>
+                ))}
+                <option value="custom">سنتر آخر (كتابة يدوية)</option>
+              </select>
+
+              {selectedLinkCenter === 'custom' && (
+                <input
+                  type="text"
+                  value={customLinkCenter}
+                  onChange={(e) => setCustomLinkCenter(e.target.value)}
+                  placeholder="اكتب اسم السنتر المسجل لدينا..."
+                  className="block w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 py-2.5 px-3 text-sm text-zinc-900 dark:text-white outline-none focus:border-purple-500"
+                />
+              )}
+
+              {centerLinks[linkCenterTarget.name] && (
+                <div className="rounded-xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900/50 p-2.5 text-xs text-purple-700 dark:text-purple-300 font-bold flex items-center gap-2">
+                  <span>🔗</span>
+                  <span>السنتر مربوط حالياً بـ: <strong>{centerLinks[linkCenterTarget.name]}</strong></span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleConfirmLinkCenter}
+                disabled={linkSaving || (!selectedLinkCenter && !customLinkCenter)}
+                className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-black py-2.5 text-xs cursor-pointer disabled:opacity-50"
+              >
+                {linkSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : '🔗 تأكيد الربط'}
+              </button>
+
+              {centerLinks[linkCenterTarget.name] && (
+                <button
+                  type="button"
+                  onClick={handleUnlinkCenter}
+                  disabled={linkSaving}
+                  className="px-3 py-2.5 rounded-xl border border-red-300 dark:border-red-900/60 text-red-600 dark:text-red-400 font-black text-xs hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                >
+                  فك الربط
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setLinkCenterTarget(null)}
+                className="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 font-black text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          MODAL: حسابات (تسجيل دفعة من المدرس للسنتر)
+          ======================================================== */}
+      {paymentTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 no-print animate-in fade-in">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4 animate-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
+              <div>
+                <h4 className="text-base font-black text-zinc-900 dark:text-white">تسجيل حسابات السنتر</h4>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  دفع المدرس للسنتر: <strong className="text-emerald-600 dark:text-emerald-400">{paymentTarget.name}</strong>
+                </p>
+              </div>
+              <button
+                onClick={() => setPaymentTarget(null)}
+                className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer p-1"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {/* تفاصيل المدرس والتاريخ والوقت التلقائي */}
+              <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/40 p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-zinc-600 dark:text-zinc-400">المدرس:</span>
+                  <span className="font-black text-zinc-900 dark:text-white">{currentUser?.name || currentUser?.username || 'المعلم'}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-zinc-600 dark:text-zinc-400">التاريخ والوقت:</span>
+                  <span className="font-black text-blue-600 dark:text-blue-400" dir="ltr">
+                    {new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' })} • {new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+                <p className="text-[10px] text-zinc-400 dark:text-zinc-500 text-right pt-0.5">
+                  ⚡ يتم تسجيل التاريخ والوقت تلقائياً في السجلات لحظة الحفظ
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-black text-zinc-700 dark:text-zinc-300 mb-1.5">
+                  المبلغ المدفوع (جنيه) <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  autoFocus
+                  value={quickPaymentAmount}
+                  onChange={(e) => setQuickPaymentAmount(e.target.value)}
+                  placeholder="أدخل المبلغ فقط (مثال: 500)"
+                  min="1"
+                  className="block w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 py-3 px-4 text-base font-black text-zinc-900 dark:text-white outline-none focus:border-emerald-500 text-center"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleConfirmQuickPayment}
+                disabled={paymentSaving || !quickPaymentAmount || Number(quickPaymentAmount) <= 0}
+                className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 text-xs cursor-pointer disabled:opacity-50"
+              >
+                {paymentSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : '💾 تأكيد وحفظ الدفعة'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentTarget(null)}
+                className="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 font-black text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                إلغاء
+              </button>
             </div>
           </div>
         </div>

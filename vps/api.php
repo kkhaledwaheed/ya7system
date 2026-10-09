@@ -97,6 +97,21 @@ try {
         $pdo->exec("ALTER TABLE `groups` ADD COLUMN days VARCHAR(50) NOT NULL DEFAULT ''");
     }
 
+    $checkLinkedCenterCol = $pdo->query("SHOW COLUMNS FROM centers LIKE 'linkedCenter'");
+    if ($checkLinkedCenterCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE centers ADD COLUMN linkedCenter VARCHAR(150) NULL");
+    }
+
+    $checkSanatarTimeCol = $pdo->query("SHOW COLUMNS FROM sanatars LIKE 'time'");
+    if ($checkSanatarTimeCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE sanatars ADD COLUMN time VARCHAR(50) NULL");
+    }
+
+    $checkSanatarNoteCol = $pdo->query("SHOW COLUMNS FROM sanatars LIKE 'note'");
+    if ($checkSanatarNoteCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE sanatars ADD COLUMN note VARCHAR(255) NULL");
+    }
+
     $checkUserTeacherCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'teacherUsername'");
     if ($checkUserTeacherCol->rowCount() === 0) {
         $pdo->exec("ALTER TABLE users ADD COLUMN teacherUsername VARCHAR(50) NULL");
@@ -458,12 +473,32 @@ if ($method === 'POST') {
         exit;
     }
 
+    // Handle center link action
+    if (isset($_POST['action']) && $_POST['action'] === 'linkCenter') {
+        $centerName = trim((string)($_POST['centerName'] ?? ''));
+        $linkedCenter = trim((string)($_POST['linkedCenter'] ?? ''));
+
+        if (!$centerName) {
+            http_response_code(400);
+            echo json_encode(['error' => 'اسم السنتر مطلوب']);
+            exit;
+        }
+
+        $stmt = $pdo->prepare("UPDATE centers SET linkedCenter = ? WHERE name = ?");
+        $stmt->execute([$linkedCenter ?: null, $centerName]);
+
+        echo json_encode(['success' => true]);
+        exit;
+    }
+
     // Handle sanatar record creation (center + group + amount + date).
     if (isset($_POST['action']) && $_POST['action'] === 'addSanatar') {
         $centerName = trim((string)($_POST['centerName'] ?? ''));
         $groupId = trim((string)($_POST['groupId'] ?? ''));
         $amount = isset($_POST['amount']) ? (int)$_POST['amount'] : 0;
         $date = trim((string)($_POST['date'] ?? date('Y-m-d')));
+        $time = trim((string)($_POST['time'] ?? ''));
+        $note = trim((string)($_POST['note'] ?? ''));
         $teacherUsername = trim((string)($_POST['teacherUsername'] ?? ''));
 
         if (!$centerName || !$date) {
@@ -475,13 +510,15 @@ if ($method === 'POST') {
         $sanatarId = 'sanatar-' . round(microtime(true) * 1000) . '-' . substr(md5(uniqid(rand(), true)), 0, 8);
         $groupInt = $groupId !== '' ? (int)$groupId : null;
 
-        $stmt = $pdo->prepare("INSERT INTO sanatars (id, centerName, groupId, amount, date, teacherUsername, createdAt) VALUES (?, ?, ?, ?, ?, ?, NOW())");
+        $stmt = $pdo->prepare("INSERT INTO sanatars (id, centerName, groupId, amount, date, time, note, teacherUsername, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())");
         $stmt->execute([
             $sanatarId,
             $centerName,
             $groupInt,
             $amount,
             $date,
+            $time ?: null,
+            $note ?: null,
             $teacherUsername ?: null
         ]);
 
