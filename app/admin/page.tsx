@@ -47,6 +47,91 @@ export default function AdminUsersPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [confirmModal, setConfirmModal] = useState(false);
 
+  // ─── السناتر المسجلة (ثابتة – يمكن جلبها من API لاحقاً) ─────────────────
+  const registeredCenters = [
+    'سنتر النور', 'سنتر المعرفة', 'سنتر الفردوس', 'سنتر العلوم',
+    'سنتر الأمل', 'سنتر الرشيد', 'سنتر المستقبل', 'سنتر الإبداع',
+  ];
+
+  // ─── Modal: ربط السنتر ───────────────────────────────────────────────────
+  const [linkCenterModal, setLinkCenterModal] = useState(false);
+  const [linkCenterUser, setLinkCenterUser] = useState<any>(null);
+  const [selectedCenter, setSelectedCenter] = useState('');
+  const [linkSaving, setLinkSaving] = useState(false);
+
+  const openLinkCenter = (u: any) => {
+    setLinkCenterUser(u);
+    setSelectedCenter(u.linkedCenter || '');
+    setLinkCenterModal(true);
+  };
+
+  const confirmLinkCenter = async () => {
+    if (!selectedCenter) return;
+    setLinkSaving(true);
+    try {
+      await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'linkCenter',
+          username: linkCenterUser.username,
+          center: selectedCenter,
+        }),
+      });
+      setSuccess(`تم ربط ${linkCenterUser.name} بـ ${selectedCenter} بنجاح`);
+      setLinkCenterModal(false);
+      await loadUsers();
+    } catch {
+      setError('فشل ربط السنتر، حاول مجدداً');
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
+  // ─── Modal: حسابات (تسجيل دفعة) ─────────────────────────────────────────
+  const [paymentModal, setPaymentModal] = useState(false);
+  const [paymentUser, setPaymentUser] = useState<any>(null);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentSaving, setPaymentSaving] = useState(false);
+
+  const openPayment = (u: any) => {
+    setPaymentUser(u);
+    setPaymentAmount('');
+    setPaymentModal(true);
+  };
+
+  const confirmPayment = async () => {
+    if (!paymentAmount || isNaN(Number(paymentAmount)) || Number(paymentAmount) <= 0) {
+      setError('أدخل مبلغاً صحيحاً');
+      return;
+    }
+    setPaymentSaving(true);
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+    const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    try {
+      await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'recordPayment',
+          username: paymentUser.username,
+          amount: Number(paymentAmount),
+          date: dateStr,
+          time: timeStr,
+          timestamp: now.toISOString(),
+          center: paymentUser.linkedCenter || '—',
+        }),
+      });
+      setSuccess(`تم تسجيل دفعة ${Number(paymentAmount).toLocaleString('ar-EG')} جنيه من ${paymentUser.name} بتاريخ ${dateStr}`);
+      setPaymentModal(false);
+    } catch {
+      setError('فشل تسجيل الدفعة، حاول مجدداً');
+    } finally {
+      setPaymentSaving(false);
+    }
+  };
+
   useEffect(() => {
     const stored = localStorage.getItem('mimi_user');
     if (!stored) { router.push('/login'); return; }
@@ -579,7 +664,7 @@ export default function AdminUsersPage() {
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
                     <thead>
                       <tr style={{ background: C.surface, borderBottom: `1px solid ${C.outlineVariant}50` }}>
-                        {['المستخدم والدور', 'اسم المستخدم', 'الحساب المرتبط', 'الصلاحيات', 'الإجراءات'].map(h => (
+                        {['المستخدم والدور', 'اسم المستخدم', 'الحساب المرتبط', 'السنتر', 'الصلاحيات', 'الإجراءات'].map(h => (
                           <th key={h} style={{ padding: '10px 16px', fontSize: 11, fontWeight: 600, color: C.onSurfaceVariant, whiteSpace: 'nowrap' }}>{h}</th>
                         ))}
                       </tr>
@@ -587,7 +672,7 @@ export default function AdminUsersPage() {
                     <tbody>
                       {users.length === 0 ? (
                         <tr>
-                          <td colSpan={5} style={{ padding: '48px 24px', textAlign: 'center', color: C.outline, fontSize: 14 }}>
+                          <td colSpan={6} style={{ padding: '48px 24px', textAlign: 'center', color: C.outline, fontSize: 14 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                               <span className="mat-icon" style={{ fontSize: 40, color: C.outlineVariant }}>person_off</span>
                               <p style={{ margin: 0 }}>لا توجد حسابات مسجلة بعد</p>
@@ -737,6 +822,156 @@ export default function AdminUsersPage() {
                 >
                   <span className="mat-icon" style={{ fontSize: 16 }}>rocket_launch</span>
                   تأكيد وإنشاء الآن
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════
+            MODAL: ربط السنتر
+        ══════════════════════════════════════════════════════════════════ */}
+        {linkCenterModal && (
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'rgba(9,20,38,0.6)', backdropFilter: 'blur(4px)' }}
+            onClick={e => { if (e.target === e.currentTarget) setLinkCenterModal(false); }}
+          >
+            <div style={{ background: C.surfaceContainerLowest, borderRadius: 16, maxWidth: 420, width: '100%', border: `1px solid ${C.outlineVariant}`, boxShadow: '0 20px 60px rgba(0,0,0,0.25)', overflow: 'hidden' }}>
+              {/* Header */}
+              <div style={{ padding: '18px 24px', borderBottom: `1px solid ${C.outlineVariant}60`, background: '#ecfdf580', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div className="flex items-center gap-3">
+                  <div style={{ width: 38, height: 38, borderRadius: 10, background: '#ecfdf5', border: '1px solid #a7f3d0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span className="mat-icon mat-icon-fill" style={{ fontSize: 20, color: '#059669' }}>apartment</span>
+                  </div>
+                  <div>
+                    <h3 style={{ fontSize: 15, fontWeight: 700, color: C.primary, margin: 0 }}>ربط بسنتر</h3>
+                    <p style={{ fontSize: 12, color: C.onSurfaceVariant, margin: 0 }}>{linkCenterUser?.name}</p>
+                  </div>
+                </div>
+                <button onClick={() => setLinkCenterModal(false)} style={{ width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', cursor: 'pointer', color: C.outline, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <span className="mat-icon" style={{ fontSize: 20 }}>close</span>
+                </button>
+              </div>
+              {/* Body */}
+              <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <p style={{ fontSize: 13, color: C.onSurfaceVariant, margin: 0 }}>اختر السنتر المسجل لدينا لربطه بهذا المدرس:</p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  {registeredCenters.map(center => (
+                    <button
+                      key={center}
+                      onClick={() => setSelectedCenter(center)}
+                      style={{
+                        padding: '10px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all 0.15s', textAlign: 'right', display: 'flex', alignItems: 'center', gap: 6,
+                        border: `2px solid ${selectedCenter === center ? '#059669' : C.outlineVariant}`,
+                        background: selectedCenter === center ? '#ecfdf5' : 'white',
+                        color: selectedCenter === center ? '#065f46' : C.onSurface,
+                      }}
+                    >
+                      <span className="mat-icon mat-icon-fill" style={{ fontSize: 16, color: selectedCenter === center ? '#059669' : C.outline }}>apartment</span>
+                      {center}
+                    </button>
+                  ))}
+                </div>
+                {selectedCenter && (
+                  <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: '10px 14px', fontSize: 12, color: '#065f46', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className="mat-icon mat-icon-fill" style={{ fontSize: 16 }}>check_circle</span>
+                    سيتم ربط <strong>{linkCenterUser?.name}</strong> بـ <strong>{selectedCenter}</strong>
+                  </div>
+                )}
+              </div>
+              {/* Footer */}
+              <div style={{ padding: '14px 24px', borderTop: `1px solid ${C.outlineVariant}60`, background: `${C.surfaceContainerLow}30`, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+                <button onClick={() => setLinkCenterModal(false)} style={{ height: 36, padding: '0 16px', borderRadius: 8, border: `1px solid ${C.outlineVariant}`, background: 'white', color: C.onSurface, fontSize: 13, cursor: 'pointer' }}>إلغاء</button>
+                <button
+                  onClick={confirmLinkCenter}
+                  disabled={!selectedCenter || linkSaving}
+                  style={{ height: 36, padding: '0 20px', borderRadius: 8, border: 'none', background: selectedCenter && !linkSaving ? '#059669' : C.outline, color: 'white', fontSize: 13, fontWeight: 700, cursor: selectedCenter && !linkSaving ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: 6, transition: 'all 0.15s' }}
+                  className="ya-active"
+                >
+                  {linkSaving
+                    ? <><span style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: 'white', borderRadius: '50%', display: 'inline-block' }} className="ya-spin" />جاري الربط...</>
+                    : <><span className="mat-icon" style={{ fontSize: 16 }}>link</span>تأكيد الربط</>
+                  }
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════
+            MODAL: حسابات (تسجيل دفعة)
+        ══════════════════════════════════════════════════════════════════ */}
+        {paymentModal && (
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'rgba(9,20,38,0.6)', backdropFilter: 'blur(4px)' }}
+            onClick={e => { if (e.target === e.currentTarget) setPaymentModal(false); }}
+          >
+            <div style={{ background: C.surfaceContainerLowest, borderRadius: 16, maxWidth: 400, width: '100%', border: `1px solid ${C.outlineVariant}`, boxShadow: '0 20px 60px rgba(0,0,0,0.25)', overflow: 'hidden' }}>
+              {/* Header */}
+              <div style={{ padding: '18px 24px', borderBottom: `1px solid ${C.outlineVariant}60`, background: `${C.secondaryFixed}60`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div className="flex items-center gap-3">
+                  <div style={{ width: 38, height: 38, borderRadius: 10, background: C.secondaryFixed, border: `1px solid ${C.secondaryFixedDim}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span className="mat-icon mat-icon-fill" style={{ fontSize: 20, color: C.secondary }}>payments</span>
+                  </div>
+                  <div>
+                    <h3 style={{ fontSize: 15, fontWeight: 700, color: C.primary, margin: 0 }}>تسجيل دفعة</h3>
+                    <p style={{ fontSize: 12, color: C.onSurfaceVariant, margin: 0 }}>{paymentUser?.name} — {paymentUser?.linkedCenter || 'غير مرتبط بسنتر'}</p>
+                  </div>
+                </div>
+                <button onClick={() => setPaymentModal(false)} style={{ width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', cursor: 'pointer', color: C.outline, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <span className="mat-icon" style={{ fontSize: 20 }}>close</span>
+                </button>
+              </div>
+              {/* Body */}
+              <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {/* التاريخ والوقت تلقائي */}
+                <div style={{ background: C.surfaceContainerLow, borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: `1px solid ${C.outlineVariant}50` }}>
+                  <div className="flex items-center gap-2">
+                    <span className="mat-icon" style={{ fontSize: 18, color: C.secondary }}>schedule</span>
+                    <span style={{ fontSize: 12, color: C.onSurfaceVariant }}>التاريخ والوقت</span>
+                  </div>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: C.primary, fontFamily: 'monospace' }}>
+                    {new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })} — {new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+                {/* المبلغ */}
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 500, color: C.onSurface, display: 'block', marginBottom: 6 }}>المبلغ المدفوع (جنيه) *</label>
+                  <div style={{ position: 'relative' }}>
+                    <span className="mat-icon mat-icon-fill" style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 18, color: C.secondary, pointerEvents: 'none' }}>payments</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={paymentAmount}
+                      onChange={e => setPaymentAmount(e.target.value)}
+                      placeholder="مثال: 500"
+                      autoFocus
+                      dir="ltr"
+                      style={{ width: '100%', height: 48, paddingRight: 44, paddingLeft: 60, border: `2px solid ${C.secondary}`, borderRadius: 10, fontSize: 20, fontWeight: 700, color: C.primary, background: 'white', outline: 'none', fontFamily: 'monospace', boxSizing: 'border-box', textAlign: 'left', transition: 'border-color 0.15s' }}
+                    />
+                    <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: C.onSurfaceVariant, fontWeight: 600 }}>جنيه</span>
+                  </div>
+                </div>
+                {paymentAmount && Number(paymentAmount) > 0 && (
+                  <div style={{ background: C.secondaryFixed, border: `1px solid ${C.secondaryFixedDim}`, borderRadius: 8, padding: '10px 14px', fontSize: 12, color: C.secondary, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className="mat-icon mat-icon-fill" style={{ fontSize: 16 }}>info</span>
+                    سيتم تسجيل دفعة <strong>{Number(paymentAmount).toLocaleString('ar-EG')} جنيه</strong> من المدرس <strong>{paymentUser?.name}</strong> للسنتر <strong>{paymentUser?.linkedCenter || '—'}</strong>
+                  </div>
+                )}
+              </div>
+              {/* Footer */}
+              <div style={{ padding: '14px 24px', borderTop: `1px solid ${C.outlineVariant}60`, background: `${C.surfaceContainerLow}30`, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+                <button onClick={() => setPaymentModal(false)} style={{ height: 36, padding: '0 16px', borderRadius: 8, border: `1px solid ${C.outlineVariant}`, background: 'white', color: C.onSurface, fontSize: 13, cursor: 'pointer' }}>إلغاء</button>
+                <button
+                  onClick={confirmPayment}
+                  disabled={!paymentAmount || paymentSaving}
+                  style={{ height: 36, padding: '0 20px', borderRadius: 8, border: 'none', background: paymentAmount && !paymentSaving ? C.secondary : C.outline, color: 'white', fontSize: 13, fontWeight: 700, cursor: paymentAmount && !paymentSaving ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: 6, transition: 'all 0.15s', boxShadow: paymentAmount && !paymentSaving ? '0 2px 8px rgba(0,81,213,0.3)' : 'none' }}
+                  className="ya-active"
+                >
+                  {paymentSaving
+                    ? <><span style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: 'white', borderRadius: '50%', display: 'inline-block' }} className="ya-spin" />جاري التسجيل...</>
+                    : <><span className="mat-icon mat-icon-fill" style={{ fontSize: 16 }}>check_circle</span>تسجيل الدفعة</>
+                  }
                 </button>
               </div>
             </div>
