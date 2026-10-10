@@ -114,6 +114,13 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
   const [paymentTarget, setPaymentTarget] = useState<any | null>(null);
   const [quickPaymentAmount, setQuickPaymentAmount] = useState<string>('');
   const [paymentSaving, setPaymentSaving] = useState(false);
+  // Center Details Dialog
+  const [centerDetailsTarget, setCenterDetailsTarget] = useState<any | null>(null);
+  const [centerDetailsTab, setCenterDetailsTab] = useState<'groups' | 'records' | 'link'>('groups');
+  const [linkGroupId, setLinkGroupId] = useState<string>('');
+  const [groupLinkSaving, setGroupLinkSaving] = useState(false);
+  // groupCenterLinks: { [groupId]: centerName }
+  const [groupCenterLinks, setGroupCenterLinks] = useState<Record<string, string>>({});
 
   // 2. Add Exam
   const [examName, setExamName] = useState('');
@@ -2151,11 +2158,19 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                               <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                                 <button
                                   type="button"
+                                  onClick={() => { setCenterDetailsTarget(c); setCenterDetailsTab('groups'); setLinkGroupId(''); }}
+                                  className="text-[10px] font-black px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800/50 cursor-pointer transition-colors"
+                                  title="تفاصيل السنتر"
+                                >
+                                  📋 تفاصيل
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => openLinkCenterModal(c)}
                                   className="text-[10px] font-black px-2 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800/50 cursor-pointer transition-colors"
                                   title="ربط السنتر بالسناتر المسجلة لدينا"
                                 >
-                                  🔗 ربط السنتر
+                                  🔗 ربط
                                 </button>
                                 <button
                                   type="button"
@@ -2170,7 +2185,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                                   onClick={() => { setRecCenterName(c.name); setSanatarTab('record'); }}
                                   className="text-[10px] font-black px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/50 cursor-pointer transition-colors"
                                 >
-                                  إضافة حساب
+                                  ➕ حساب
                                 </button>
                               </div>
                             </div>
@@ -2393,6 +2408,248 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
           </div>
         </div>
       )}
+
+      {/* ========================================================
+          DIALOG: تفاصيل السنتر
+          ======================================================== */}
+      {centerDetailsTarget && (() => {
+        const cName: string = centerDetailsTarget.linkedCenter || centerLinks[centerDetailsTarget.name] || centerDetailsTarget.name;
+        // Groups linked to this center
+        const linkedGroups = groups.filter((g: any) =>
+          String(groupCenterLinks[String(g.id)] || '') === cName ||
+          String(g.centerName || '') === cName
+        );
+        // Group by grade
+        const byGrade: Record<string, any[]> = {};
+        linkedGroups.forEach((g: any) => {
+          const gr = String(g.grade || 'غير محدد');
+          if (!byGrade[gr]) byGrade[gr] = [];
+          byGrade[gr].push(g);
+        });
+        const gradeLabel = (gr: string) => gr === '1' ? 'أولى ثانوي' : gr === '2' ? 'ثانية ثانوي' : gr === '3' ? 'ثالثة ثانوي' : `الصف ${gr}`;
+        // Records for this center
+        const centerRecords = sanatarRecords.filter((r: any) =>
+          r.centerName === centerDetailsTarget.name || r.centerName === cName
+        );
+        return (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 no-print animate-in fade-in">
+            <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col max-h-[92vh] animate-in zoom-in-95">
+              {/* Header */}
+              <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
+                <div>
+                  <h4 className="text-base font-black text-zinc-900 dark:text-white flex items-center gap-2">
+                    📋 تفاصيل السنتر
+                  </h4>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 font-bold">
+                    {centerDetailsTarget.name}
+                    {cName !== centerDetailsTarget.name && (
+                      <span className="text-purple-600 dark:text-purple-400 mr-1">← مربوط بـ {cName}</span>
+                    )}
+                  </p>
+                </div>
+                <button onClick={() => setCenterDetailsTarget(null)} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer p-1">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Tabs */}
+              <div className="flex gap-1 px-6 pt-3 shrink-0">
+                {(['groups', 'records', 'link'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setCenterDetailsTab(tab)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-black cursor-pointer transition-colors ${
+                      centerDetailsTab === tab
+                        ? 'bg-indigo-600 text-white shadow'
+                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                    }`}
+                  >
+                    {tab === 'groups' ? `👥 المجموعات (${linkedGroups.length})` : tab === 'records' ? `📄 السجلات (${centerRecords.length})` : '🔗 ربط مجموعة'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Body */}
+              <div className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
+
+                {/* ── Tab: Groups ── */}
+                {centerDetailsTab === 'groups' && (
+                  linkedGroups.length === 0 ? (
+                    <div className="text-center py-10">
+                      <p className="text-3xl mb-2">👥</p>
+                      <p className="text-sm font-bold text-zinc-400">لا توجد مجموعات مرتبطة بهذا السنتر</p>
+                      <button
+                        onClick={() => setCenterDetailsTab('link')}
+                        className="mt-3 text-xs font-black text-indigo-600 dark:text-indigo-400 underline cursor-pointer"
+                      >ربط مجموعة الآن</button>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {Object.entries(byGrade).sort(([a], [b]) => Number(a) - Number(b)).map(([grade, grps]) => (
+                        <div key={grade}>
+                          <div className="flex items-center gap-2 mb-2">
+                            <span className="text-xs font-black text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/50 px-2.5 py-1 rounded-lg">
+                              🎓 {gradeLabel(grade)}
+                            </span>
+                            <span className="text-[10px] text-zinc-400 font-bold">{grps.length} مجموعة</span>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2">
+                            {grps.map((g: any) => {
+                              const groupStudents = students.filter((s: any) => String(s.groupId) === String(g.id));
+                              const groupRecords = sanatarRecords.filter((r: any) =>
+                                (r.centerName === centerDetailsTarget.name || r.centerName === cName) &&
+                                String(r.groupId) === String(g.id)
+                              );
+                              const totalPaid = groupRecords.reduce((sum: number, r: any) => sum + Number(r.amount || 0), 0);
+                              return (
+                                <div key={g.id} className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-3">
+                                  <div className="flex items-center justify-between">
+                                    <div>
+                                      <span className="text-sm font-black text-zinc-900 dark:text-white">{g.name}</span>
+                                      {g.days && g.days.length > 0 && (
+                                        <span className="text-[10px] text-zinc-400 font-bold mr-2">{g.days.join('، ')}</span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-3 text-right">
+                                      <div className="text-center">
+                                        <p className="text-xs font-black text-zinc-900 dark:text-white">{groupStudents.length}</p>
+                                        <p className="text-[10px] text-zinc-400">طالب</p>
+                                      </div>
+                                      <div className="text-center">
+                                        <p className="text-xs font-black text-emerald-600 dark:text-emerald-400">{totalPaid.toLocaleString()} ج</p>
+                                        <p className="text-[10px] text-zinc-400">مدفوع</p>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                )}
+
+                {/* ── Tab: Records ── */}
+                {centerDetailsTab === 'records' && (
+                  centerRecords.length === 0 ? (
+                    <div className="text-center py-10">
+                      <p className="text-3xl mb-2">📄</p>
+                      <p className="text-sm font-bold text-zinc-400">لا توجد سجلات لهذا السنتر</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-3 flex items-center justify-between">
+                        <span className="text-xs font-black text-zinc-600 dark:text-zinc-300">إجمالي المدفوع</span>
+                        <span className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                          {centerRecords.reduce((s: number, r: any) => s + Number(r.amount || 0), 0).toLocaleString()} ج
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-zinc-200 dark:border-zinc-800">
+                              <th className="px-2 py-2 text-right font-black text-zinc-500">المجموعة</th>
+                              <th className="px-2 py-2 text-center font-black text-zinc-500">المبلغ</th>
+                              <th className="px-2 py-2 text-center font-black text-zinc-500">التاريخ</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {centerRecords.map((r: any) => {
+                              const gn = r.groupId
+                                ? (groups.find((g: any) => String(g.id) === String(r.groupId))?.name || `مجموعة ${r.groupId}`)
+                                : (r.note || 'عام');
+                              return (
+                                <tr key={r.id} className="border-b border-zinc-100 dark:border-zinc-800/60">
+                                  <td className="px-2 py-2 font-bold text-zinc-800 dark:text-zinc-200">{gn}</td>
+                                  <td className="px-2 py-2 text-center font-black text-emerald-600 dark:text-emerald-400">{Number(r.amount || 0).toLocaleString()} ج</td>
+                                  <td className="px-2 py-2 text-center font-bold text-zinc-500">{r.date}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )
+                )}
+
+                {/* ── Tab: Link Group ── */}
+                {centerDetailsTab === 'link' && (
+                  <div className="space-y-4">
+                    <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">
+                      اربط مجموعة بـ <strong className="text-indigo-600 dark:text-indigo-400">{centerDetailsTarget.name}</strong> ليظهر طلابها في تفاصيل السنتر.
+                    </p>
+                    <div>
+                      <label className="block text-xs font-black text-zinc-700 dark:text-zinc-300 mb-2">اختر المجموعة</label>
+                      <select
+                        value={linkGroupId}
+                        onChange={(e) => setLinkGroupId(e.target.value)}
+                        className="block w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 py-2.5 px-3 text-sm text-zinc-900 dark:text-white outline-none focus:border-indigo-500"
+                      >
+                        <option value="">-- اختر مجموعة --</option>
+                        {groups.map((g: any) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name} {groupCenterLinks[String(g.id)] ? `(مربوطة بـ ${groupCenterLinks[String(g.id)]})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Already linked groups for this center */}
+                    {linkedGroups.length > 0 && (
+                      <div>
+                        <label className="block text-xs font-black text-zinc-700 dark:text-zinc-300 mb-2">المجموعات المرتبطة حالياً</label>
+                        <div className="space-y-1.5">
+                          {linkedGroups.map((g: any) => (
+                            <div key={g.id} className="flex items-center justify-between rounded-lg bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 px-3 py-2">
+                              <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300">{g.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setGroupCenterLinks(prev => { const n = {...prev}; delete n[String(g.id)]; return n; });
+                                }}
+                                className="text-[10px] font-black text-red-500 hover:text-red-700 cursor-pointer"
+                              >فك الربط</button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={!linkGroupId || groupLinkSaving}
+                      onClick={async () => {
+                        if (!linkGroupId) return;
+                        setGroupLinkSaving(true);
+                        setGroupCenterLinks(prev => ({ ...prev, [linkGroupId]: cName }));
+                        setLinkGroupId('');
+                        setGroupLinkSaving(false);
+                        setCenterDetailsTab('groups');
+                      }}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black py-2.5 text-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {groupLinkSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : '🔗 ربط المجموعة'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-6 pb-5 pt-3 shrink-0 border-t border-zinc-100 dark:border-zinc-800">
+                <button
+                  onClick={() => setCenterDetailsTarget(null)}
+                  className="w-full rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-black py-2.5 text-sm cursor-pointer transition-colors"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ========================================================
           MODAL: حسابات (تسجيل دفعة من المدرس للسنتر)
