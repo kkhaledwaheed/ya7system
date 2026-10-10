@@ -712,9 +712,23 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
   // 1. Submit Add Student
   const handleAddStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentName.trim() || !studentGrade) {
-      setErrorMsg('الاسم والصف الدراسي حقول مطلوبة');
-      return;
+
+    if (studentMode === 'single') {
+      if (!studentName.trim()) {
+        setErrorMsg('اسم الطالب مطلوب');
+        return;
+      }
+      if (!studentGrade) {
+        setErrorMsg('الصف الدراسي مطلوب');
+        return;
+      }
+    } else {
+      // bulk mode — make sure at least one row has a name
+      const filledRows = sheetRows.filter((r) => r.name.trim() !== '');
+      if (filledRows.length === 0) {
+        setErrorMsg('أدخل اسم طالب واحد على الأقل في الجدول');
+        return;
+      }
     }
 
     setActionLoading(true);
