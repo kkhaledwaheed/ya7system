@@ -736,34 +736,75 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     setSuccessMsg('');
 
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'addStudent',
-          student: {
-            name: studentName.trim(),
-            phone: studentPhone.trim(),
-            guardianPhone: guardianPhone.trim(),
-            grade: Number(studentGrade),
-            year,
-            subscriptionFee: Number(studentSubFee),
-            groupId: studentGroupId === '' ? null : Number(studentGroupId),
-            teacherUsername: currentUser?.teacherUsername || currentUser?.username || null
+      if (studentMode === 'single') {
+        // ── Single student ──────────────────────────────
+        const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'addStudent',
+            student: {
+              name: studentName.trim(),
+              phone: studentPhone.trim(),
+              guardianPhone: guardianPhone.trim(),
+              grade: Number(studentGrade),
+              year,
+              subscriptionFee: Number(studentSubFee),
+              groupId: studentGroupId === '' ? null : Number(studentGroupId),
+              teacherUsername: currentUser?.teacherUsername || currentUser?.username || null
+            }
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'حدث خطأ ما');
+        setSuccessMsg(`تم إضافة الطالب بنجاح! كود الطالب التلقائي: ${data.student.id} 🎉`);
+        setStudentName('');
+        setStudentPhone('');
+        setGuardianPhone('');
+      } else {
+        // ── Bulk students ────────────────────────────────
+        const filledRows = sheetRows.filter((r: any) => r.name.trim() !== '');
+        let addedCount = 0;
+        const errors: string[] = [];
+
+        for (const row of filledRows) {
+          const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'addStudent',
+              student: {
+                name: row.name.trim(),
+                phone: (row.phone || '').trim(),
+                guardianPhone: (row.guardianPhone || '').trim(),
+                grade: Number(row.grade || '1'),
+                year,
+                subscriptionFee: Number(row.subscriptionFee || '150'),
+                groupId: row.groupId === '' ? null : Number(row.groupId),
+                teacherUsername: currentUser?.teacherUsername || currentUser?.username || null
+              }
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            errors.push(`${row.name}: ${data.error || 'فشل'}`);
+          } else {
+            addedCount++;
           }
-        })
-      });
+        }
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'حدث خطأ ما');
+        if (errors.length > 0) {
+          setErrorMsg(`تم إضافة ${addedCount} طالب. أخطاء: ${errors.join(' | ')}`);
+        } else {
+          setSuccessMsg(`تم إضافة ${addedCount} طالب بنجاح! 🎉`);
+          // reset sheet to one empty row
+          setSheetRows([{ name: '', phone: '', guardianPhone: '', grade: '1', groupId: '', subscriptionFee: '150' }]);
+        }
+      }
 
-      setSuccessMsg(`تم إضافة الطالب بنجاح! كود الطالب التلقائي الجديد هو: ${data.student.id} 🎉`);
-      setStudentName('');
-      setStudentPhone('');
-      setGuardianPhone('');
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      setErrorMsg(err.message || 'فشل إضافة الطالب');
+      setErrorMsg(err.message || 'فشل إضافة الطلاب');
     } finally {
       setActionLoading(false);
     }
