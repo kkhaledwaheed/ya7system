@@ -48,7 +48,50 @@ export default function ParentPortalPage() {
       .catch((err) => {
         console.error('Failed to resolve teacher metadata from parent portal URL', err);
       });
+    const autoCode = params.get('code') || params.get('studentId') || params.get('id');
+    if (autoCode) {
+      setStudentCode(autoCode);
+      fetchStudentDirect(autoCode, teacherScope || '');
+    }
   }, []);
+
+  const fetchStudentDirect = async (code: string, teacherScope: string) => {
+    if (!code) return;
+    setLoading(true);
+    setError('');
+    setStudent(null);
+    try {
+      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'parentQuery',
+          studentId: code.trim(),
+          teacherUsername: teacherScope
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'حدث خطأ ما أثناء الاستعلام عن البيانات');
+      } else {
+        setStudent(data.student);
+        setExams(data.exams || []);
+        setGroups(data.groups || []);
+        setHomeworks(data.homeworks || []);
+        setHomeworkSubmissions(data.homeworkSubmissions || []);
+        setTeacher(data.teacher || null);
+        if (data.student.terms['2']?.attendance.length > 0 || data.student.terms['2']?.exams.length > 0) {
+          setCurrentTerm('2');
+        } else {
+          setCurrentTerm('1');
+        }
+      }
+    } catch {
+      setError('تعذر الاتصال بالخادم، يرجى المحاولة لاحقاً');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleQuery = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -706,6 +706,12 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
         setCenterLinks(JSON.parse(storedLinks));
       } catch (e) {}
     }
+    const storedGroupLinks = localStorage.getItem('mimi_group_center_links');
+    if (storedGroupLinks) {
+      try {
+        setGroupCenterLinks(JSON.parse(storedGroupLinks));
+      } catch (e) {}
+    }
   }, []);
 
   const openModal = (type: ModalType) => {
@@ -1321,7 +1327,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
   const groupStudents = students.filter((s: any) => String(s.groupId) === String(selectedGroupId));
   const selectedGroup = groups.find((g: any) => g.id === selectedGroupId);
 
-  const getGroupDaysLabel = (days: string) => {
+  const getGroupDaysLabel = (days: any) => {
     if (!days) return '—';
     const map: Record<string, string> = {
       sun: 'الأحد',
@@ -1332,11 +1338,23 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
       fri: 'الجمعة',
       sat: 'السبت'
     };
-    return days
-      .split(',')
-      .map((day) => map[day] || day)
-      .filter(Boolean)
-      .join('، ');
+    if (Array.isArray(days)) {
+      return days.map(d => map[String(d).trim()] || String(d)).filter(Boolean).join('، ') || '—';
+    }
+    if (typeof days === 'string') {
+      try {
+        const parsed = JSON.parse(days);
+        if (Array.isArray(parsed)) {
+          return parsed.map(d => map[String(d).trim()] || String(d)).filter(Boolean).join('، ') || '—';
+        }
+      } catch {}
+      return days
+        .split(',')
+        .map((day) => map[day.trim()] || day.trim())
+        .filter(Boolean)
+        .join('، ') || '—';
+    }
+    return String(days);
   };
 
   const selectedQrStudent = students.find(s => s.id === selectedQrStudentId);
@@ -2415,21 +2433,23 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
       {centerDetailsTarget && (() => {
         const cName: string = centerDetailsTarget.linkedCenter || centerLinks[centerDetailsTarget.name] || centerDetailsTarget.name;
         // Groups linked to this center
-        const linkedGroups = groups.filter((g: any) =>
-          String(groupCenterLinks[String(g.id)] || '') === cName ||
-          String(g.centerName || '') === cName
-        );
+        const linkedGroups = (groups || []).filter((g: any) => {
+          const linkedTo = groupCenterLinks[String(g?.id)];
+          if (linkedTo && (linkedTo === cName || linkedTo === centerDetailsTarget.name)) return true;
+          if (g?.centerName && (g.centerName === cName || g.centerName === centerDetailsTarget.name)) return true;
+          return false;
+        });
         // Group by grade
         const byGrade: Record<string, any[]> = {};
         linkedGroups.forEach((g: any) => {
-          const gr = String(g.grade || 'غير محدد');
+          const gr = String(g?.grade || 'غير محدد');
           if (!byGrade[gr]) byGrade[gr] = [];
           byGrade[gr].push(g);
         });
         const gradeLabel = (gr: string) => gr === '1' ? 'أولى ثانوي' : gr === '2' ? 'ثانية ثانوي' : gr === '3' ? 'ثالثة ثانوي' : `الصف ${gr}`;
         // Records for this center
-        const centerRecords = sanatarRecords.filter((r: any) =>
-          r.centerName === centerDetailsTarget.name || r.centerName === cName
+        const centerRecords = (sanatarRecords || []).filter((r: any) =>
+          r?.centerName === centerDetailsTarget.name || (cName && r?.centerName === cName)
         );
         return (
           <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 no-print animate-in fade-in">
@@ -2485,7 +2505,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                     </div>
                   ) : (
                     <div className="space-y-4">
-                      {Object.entries(byGrade).sort(([a], [b]) => Number(a) - Number(b)).map(([grade, grps]) => (
+                      {Object.entries(byGrade).sort(([a], [b]) => (Number(a) || 0) - (Number(b) || 0)).map(([grade, grps]) => (
                         <div key={grade}>
                           <div className="flex items-center gap-2 mb-2">
                             <span className="text-xs font-black text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/50 px-2.5 py-1 rounded-lg">
@@ -2495,19 +2515,19 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                           </div>
                           <div className="grid grid-cols-1 gap-2">
                             {grps.map((g: any) => {
-                              const groupStudents = students.filter((s: any) => String(s.groupId) === String(g.id));
-                              const groupRecords = sanatarRecords.filter((r: any) =>
-                                (r.centerName === centerDetailsTarget.name || r.centerName === cName) &&
-                                String(r.groupId) === String(g.id)
+                              const groupStudents = (students || []).filter((s: any) => String(s?.groupId) === String(g?.id));
+                              const groupRecords = (sanatarRecords || []).filter((r: any) =>
+                                (r?.centerName === centerDetailsTarget.name || r?.centerName === cName) &&
+                                String(r?.groupId) === String(g?.id)
                               );
-                              const totalPaid = groupRecords.reduce((sum: number, r: any) => sum + Number(r.amount || 0), 0);
+                              const totalPaid = groupRecords.reduce((sum: number, r: any) => sum + Number(r?.amount || 0), 0);
                               return (
                                 <div key={g.id} className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-3">
                                   <div className="flex items-center justify-between">
                                     <div>
                                       <span className="text-sm font-black text-zinc-900 dark:text-white">{g.name}</span>
-                                      {g.days && g.days.length > 0 && (
-                                        <span className="text-[10px] text-zinc-400 font-bold mr-2">{g.days.join('، ')}</span>
+                                      {g.days && getGroupDaysLabel(g.days) !== '—' && (
+                                        <span className="text-[10px] text-zinc-400 font-bold mr-2">{getGroupDaysLabel(g.days)}</span>
                                       )}
                                     </div>
                                     <div className="flex items-center gap-3 text-right">
@@ -2543,7 +2563,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                       <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-3 flex items-center justify-between">
                         <span className="text-xs font-black text-zinc-600 dark:text-zinc-300">إجمالي المدفوع</span>
                         <span className="text-base font-black text-emerald-600 dark:text-emerald-400">
-                          {centerRecords.reduce((s: number, r: any) => s + Number(r.amount || 0), 0).toLocaleString()} ج
+                          {centerRecords.reduce((s: number, r: any) => s + Number(r?.amount || 0), 0).toLocaleString()} ج
                         </span>
                       </div>
                       <div className="overflow-x-auto">
@@ -2563,7 +2583,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                               return (
                                 <tr key={r.id} className="border-b border-zinc-100 dark:border-zinc-800/60">
                                   <td className="px-2 py-2 font-bold text-zinc-800 dark:text-zinc-200">{gn}</td>
-                                  <td className="px-2 py-2 text-center font-black text-emerald-600 dark:text-emerald-400">{Number(r.amount || 0).toLocaleString()} ج</td>
+                                  <td className="px-2 py-2 text-center font-black text-emerald-600 dark:text-emerald-400">{Number(r?.amount || 0).toLocaleString()} ج</td>
                                   <td className="px-2 py-2 text-center font-bold text-zinc-500">{r.date}</td>
                                 </tr>
                               );
@@ -2586,7 +2606,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                       <select
                         value={linkGroupId}
                         onChange={(e) => setLinkGroupId(e.target.value)}
-                        className="block w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 py-2.5 px-3 text-sm text-zinc-900 dark:text-white outline-none focus:border-indigo-500"
+                        className="block w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 py-2.5 px-3 text-sm text-zinc-900 dark:text-white outline-none focus:border-indigo-500 font-bold"
                       >
                         <option value="">-- اختر مجموعة --</option>
                         {groups.map((g: any) => (
@@ -2608,7 +2628,14 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setGroupCenterLinks(prev => { const n = {...prev}; delete n[String(g.id)]; return n; });
+                                  setGroupCenterLinks(prev => {
+                                    const n = { ...prev };
+                                    delete n[String(g.id)];
+                                    try {
+                                      localStorage.setItem('mimi_group_center_links', JSON.stringify(n));
+                                    } catch (e) {}
+                                    return n;
+                                  });
                                 }}
                                 className="text-[10px] font-black text-red-500 hover:text-red-700 cursor-pointer"
                               >فك الربط</button>
@@ -2624,10 +2651,18 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
                       onClick={async () => {
                         if (!linkGroupId) return;
                         setGroupLinkSaving(true);
-                        setGroupCenterLinks(prev => ({ ...prev, [linkGroupId]: cName }));
-                        setLinkGroupId('');
-                        setGroupLinkSaving(false);
-                        setCenterDetailsTab('groups');
+                        try {
+                          const targetName = cName || centerDetailsTarget.name;
+                          const updated = { ...groupCenterLinks, [String(linkGroupId)]: targetName };
+                          setGroupCenterLinks(updated);
+                          try {
+                            localStorage.setItem('mimi_group_center_links', JSON.stringify(updated));
+                          } catch (e) {}
+                          setLinkGroupId('');
+                          setCenterDetailsTab('groups');
+                        } finally {
+                          setGroupLinkSaving(false);
+                        }
                       }}
                       className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black py-2.5 text-xs cursor-pointer disabled:opacity-50"
                     >

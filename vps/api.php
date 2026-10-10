@@ -227,7 +227,35 @@ try {
     // Ignore migration errors to avoid breaking API
 }
 
+function callWhatsAppService($endpoint, $method = 'GET', $data = null) {
+    $url = 'http://127.0.0.1:3001' . $endpoint;
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 60);
+    if ($method === 'POST') {
+        curl_setopt($ch, CURLOPT_POST, true);
+        if ($data !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
+            curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        }
+    }
+    $response = curl_exec($ch);
+    $error = curl_error($ch);
+    curl_close($ch);
+    if ($error) {
+        return ['error' => 'تعذر الاتصال بخدمة واتساب على السيرفر: ' . $error, 'status' => 'disconnected'];
+    }
+    $decoded = json_decode($response, true);
+    return $decoded !== null ? $decoded : ['raw' => $response];
+}
+
 $method = $_SERVER['REQUEST_METHOD'];
+
+// Fast WhatsApp status check in GET
+if ($method === 'GET' && isset($_GET['action']) && $_GET['action'] === 'whatsappStatus') {
+    echo json_encode(callWhatsAppService('/status'));
+    exit;
+}
 
 // ==========================================
 // GET METHOD: Exposes full DB structure
@@ -454,6 +482,25 @@ if ($method === 'GET') {
 // POST METHOD: Handles state mutations
 // ==========================================
 if ($method === 'POST') {
+    // WhatsApp Actions via FormData
+    if (isset($_POST['action']) && in_array($_POST['action'], ['whatsappStatus', 'whatsappConnect', 'whatsappDisconnect', 'whatsappSend', 'whatsappSendBulk'])) {
+        $wAction = $_POST['action'];
+        if ($wAction === 'whatsappStatus') {
+            echo json_encode(callWhatsAppService('/status'));
+        } elseif ($wAction === 'whatsappConnect') {
+            echo json_encode(callWhatsAppService('/connect', 'POST'));
+        } elseif ($wAction === 'whatsappDisconnect') {
+            echo json_encode(callWhatsAppService('/disconnect', 'POST'));
+        } elseif ($wAction === 'whatsappSend') {
+            echo json_encode(callWhatsAppService('/send', 'POST', ['phone' => $_POST['phone'] ?? '', 'message' => $_POST['message'] ?? '']));
+        } elseif ($wAction === 'whatsappSendBulk') {
+            $rawMsgs = $_POST['messages'] ?? '[]';
+            $msgs = is_string($rawMsgs) ? json_decode($rawMsgs, true) : $rawMsgs;
+            echo json_encode(callWhatsAppService('/send-bulk', 'POST', ['messages' => $msgs]));
+        }
+        exit;
+    }
+
     // Handle center-only creation (just the name, no group/amount/date).
     if (isset($_POST['action']) && $_POST['action'] === 'addCenter') {
         $centerName = trim((string)($_POST['centerName'] ?? ''));
@@ -745,6 +792,30 @@ if ($method === 'POST') {
     $action = $body['action'];
 
     try {
+        if ($action === 'whatsappStatus') {
+            echo json_encode(callWhatsAppService('/status'));
+            exit;
+        }
+        if ($action === 'whatsappConnect') {
+            echo json_encode(callWhatsAppService('/connect', 'POST'));
+            exit;
+        }
+        if ($action === 'whatsappDisconnect') {
+            echo json_encode(callWhatsAppService('/disconnect', 'POST'));
+            exit;
+        }
+        if ($action === 'whatsappSend') {
+            $phone = $body['phone'] ?? '';
+            $message = $body['message'] ?? '';
+            echo json_encode(callWhatsAppService('/send', 'POST', ['phone' => $phone, 'message' => $message]));
+            exit;
+        }
+        if ($action === 'whatsappSendBulk') {
+            $messages = $body['messages'] ?? [];
+            echo json_encode(callWhatsAppService('/send-bulk', 'POST', ['messages' => $messages]));
+            exit;
+        }
+
         if ($action === 'submitHomework') {
             $homeworkId = trim((string)($body['homeworkId'] ?? ''));
             $studentId = trim((string)($body['studentId'] ?? ''));
