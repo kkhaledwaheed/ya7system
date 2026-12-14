@@ -5,6 +5,7 @@ import { useRouter, useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import QuickActions from '@/components/QuickActions';
 import CircularProgress from '@/components/CircularProgress';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import {
   ArrowRight, Phone, Users, ShieldCheck, CalendarCheck2, CreditCard,
   BookOpen, ClipboardList, Plus, Trash2, Check, X, Loader2, UserCheck, UserMinus
@@ -51,7 +52,7 @@ export default function StudentDetailsPage() {
     setUser(parsed);
 
     const scope = parsed?.role === 'assistant' ? (parsed?.teacherUsername || '') : (parsed?.username || '');
-    const url = scope ? `https://phpcolour.com/social/social1/mimi/api.php?teacherUsername=${encodeURIComponent(scope)}` : 'https://phpcolour.com/social/social1/mimi/api.php';
+    const url = scope ? buildApiUrl(`teacherUsername=${encodeURIComponent(scope)}`) : API_URL;
 
     fetch(url)
       .then(res => res.json())
@@ -192,7 +193,7 @@ export default function StudentDetailsPage() {
   const reviewHomeworkSubmission = async (submissionId: string, status: 'pending' | 'correct' | 'wrong' | 'reviewed', score: number | null) => {
     setActionLoading(true);
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -218,7 +219,7 @@ export default function StudentDetailsPage() {
   const submitAttendance = async (dateVal: string, statusVal: string, notesVal: string) => {
     setActionLoading(true);
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -259,7 +260,7 @@ export default function StudentDetailsPage() {
     setActionLoading(true);
     const newStatus = currentStatus === 'paid' ? 'unpaid' : 'paid';
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -287,7 +288,7 @@ export default function StudentDetailsPage() {
   const toggleSuspension = async () => {
     setActionLoading(true);
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -314,7 +315,7 @@ export default function StudentDetailsPage() {
     setActionLoading(true);
     const matId = `mat-${Date.now()}`;
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -358,7 +359,7 @@ export default function StudentDetailsPage() {
     setActionLoading(true);
     const newStatus = materialItem.status === 'paid' ? 'unpaid' : 'paid';
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -432,7 +433,7 @@ export default function StudentDetailsPage() {
                       const newGroupId = e.target.value;
                       setActionLoading(true);
                       try {
-                        await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+                        await fetch(API_URL, {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({

@@ -5,6 +5,7 @@ import { useRouter, useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import QuickActions from '@/components/QuickActions';
 import CircularProgress from '@/components/CircularProgress';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import { Search, Filter, SortAsc, GraduationCap, ChevronLeft, Loader2, ArrowUpDown, UserCheck, UserMinus } from 'lucide-react';
 
 export default function StudentsDirectoryPage() {
@@ -32,7 +33,7 @@ export default function StudentsDirectoryPage() {
     setUser(parsed);
 
     const scope = parsed?.role === 'assistant' ? (parsed?.teacherUsername || '') : (parsed?.username || '');
-    const url = scope ? `https://phpcolour.com/social/social1/mimi/api.php?teacherUsername=${encodeURIComponent(scope)}` : 'https://phpcolour.com/social/social1/mimi/api.php';
+    const url = scope ? buildApiUrl(`teacherUsername=${encodeURIComponent(scope)}`) : API_URL;
 
     fetch(url)
       .then(res => res.json())
@@ -52,7 +53,7 @@ export default function StudentsDirectoryPage() {
 
   const toggleSuspension = async (studentId: string) => {
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

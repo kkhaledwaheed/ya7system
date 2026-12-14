@@ -1,0 +1,35 @@
+{
+    "name": "YA EDU - تطبيق التسجيل",
+    "short_name": "YA EDU التسجيل",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#F8F9FF",
+    "theme_color": "#0051D5",
+    "description": "تطبيق تسجيل الطلاب الجدد والحضور أوفلاين وأونلاين لنظام YA EDU",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

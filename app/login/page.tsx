@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { API_URL } from '@/lib/api';
 import { GraduationCap, Lock, User as UserIcon, AlertCircle, Loader2, ArrowLeft, MessageCircle } from 'lucide-react';
 
 export default function LoginPage() {
@@ -30,7 +31,7 @@ export default function LoginPage() {
     setError('');
 
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

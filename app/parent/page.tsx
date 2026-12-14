@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import CircularProgress from '@/components/CircularProgress';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import {
   Search, GraduationCap, Phone, Users, CalendarCheck2, CreditCard,
   BookOpen, ClipboardList, Loader2, AlertCircle, ArrowRight,
@@ -36,7 +37,7 @@ export default function ParentPortalPage() {
     const teacherScope = params.get('teacher');
     if (!teacherScope) return;
 
-    fetch(`https://phpcolour.com/social/social1/mimi/api.php?teacherUsername=${encodeURIComponent(teacherScope)}`)
+    fetch(buildApiUrl(`teacherUsername=${encodeURIComponent(teacherScope)}`))
       .then((res) => res.json())
       .then((data) => {
         const users = Array.isArray(data.users) ? data.users : [];
@@ -61,7 +62,7 @@ export default function ParentPortalPage() {
     setError('');
     setStudent(null);
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -106,7 +107,7 @@ export default function ParentPortalPage() {
         ? new URLSearchParams(window.location.search).get('teacher') || ''
         : '';
 
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -165,7 +166,7 @@ export default function ParentPortalPage() {
 
     setSubmittingHomework(prev => ({ ...prev, [hw.id]: true }));
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         body: formData
       });
@@ -184,7 +185,7 @@ export default function ParentPortalPage() {
 
       const params = new URLSearchParams(window.location.search);
       const teacherScope = params.get('teacher') || '';
-      const refreshedRes = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const refreshedRes = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'parentQuery', studentId: student.id, teacherUsername: teacherScope })

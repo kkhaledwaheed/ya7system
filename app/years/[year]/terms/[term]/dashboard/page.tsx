@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import QuickActions from '@/components/QuickActions';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import {
   Users, CalendarCheck, UserMinus, UserX, CircleDollarSign,
   TrendingUp, AlertOctagon, Loader2, ArrowRightLeft, BookOpen, Clock
@@ -30,7 +31,7 @@ export default function DashboardPage() {
     setUser(parsed);
 
     const scope = parsed?.role === 'assistant' ? (parsed?.teacherUsername || '') : (parsed?.username || '');
-    const url = scope ? `https://phpcolour.com/social/social1/mimi/api.php?teacherUsername=${encodeURIComponent(scope)}` : 'https://phpcolour.com/social/social1/mimi/api.php';
+    const url = scope ? buildApiUrl(`teacherUsername=${encodeURIComponent(scope)}`) : API_URL;
 
     // Fetch full db
     fetch(url)

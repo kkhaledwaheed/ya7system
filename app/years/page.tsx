@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import { Calendar, Plus, ChevronLeft, LogOut, Loader2, ArrowRightLeft, ShieldAlert } from 'lucide-react';
 
 export default function YearsPage() {
@@ -26,7 +27,7 @@ export default function YearsPage() {
     setUser(u);
 
     const scope = u?.role === 'assistant' ? (u?.teacherUsername || '') : (u?.username || '');
-    const url = scope ? `https://phpcolour.com/social/social1/mimi/api.php?teacherUsername=${encodeURIComponent(scope)}` : 'https://phpcolour.com/social/social1/mimi/api.php';
+    const url = scope ? buildApiUrl(`teacherUsername=${encodeURIComponent(scope)}`) : API_URL;
 
     // Fetch years
     fetch(url)
@@ -61,7 +62,7 @@ export default function YearsPage() {
 
     try {
       // Call api/db
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

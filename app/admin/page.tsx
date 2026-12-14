@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { API_URL } from '@/lib/api';
 
 // ─── YA EDU Design Token Colors (inlined as CSS vars for Tailwind v4 compatibility) ───
 const C = {
@@ -69,7 +70,7 @@ export default function AdminUsersPage() {
     if (!selectedCenter) return;
     setLinkSaving(true);
     try {
-      await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -110,7 +111,7 @@ export default function AdminUsersPage() {
     const dateStr = now.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
     const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
     try {
-      await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -145,7 +146,7 @@ export default function AdminUsersPage() {
     try {
       setLoading(true);
       setError('');
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php');
+      const res = await fetch(API_URL);
       if (!res.ok) throw new Error('تعذر تحميل الحسابات');
       const data = await res.json();
       setUsers(Array.isArray(data.users) ? data.users : []);
@@ -175,7 +176,7 @@ export default function AdminUsersPage() {
     setError('');
     setSuccess('');
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

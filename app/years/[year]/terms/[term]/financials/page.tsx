@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import QuickActions from '@/components/QuickActions';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import {
   Wallet, CheckCircle2, Hourglass, ShieldAlert,
   Loader2, Sparkles, Receipt, Coins, CalendarClock
@@ -33,7 +34,7 @@ export default function FinancialsPage() {
     setUser(parsed);
 
     const scope = parsed?.role === 'assistant' ? (parsed?.teacherUsername || '') : (parsed?.username || '');
-    const url = scope ? `https://phpcolour.com/social/social1/mimi/api.php?teacherUsername=${encodeURIComponent(scope)}` : 'https://phpcolour.com/social/social1/mimi/api.php';
+    const url = scope ? buildApiUrl(`teacherUsername=${encodeURIComponent(scope)}`) : API_URL;
 
     fetch(url)
       .then(res => res.json())
@@ -57,7 +58,7 @@ export default function FinancialsPage() {
     setErrorMsg('');
 
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -91,7 +92,7 @@ export default function FinancialsPage() {
     setErrorMsg('');
 
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

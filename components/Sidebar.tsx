@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { useRouter, usePathname, useParams } from 'next/navigation';
+import { API_URL } from '@/lib/api';
 import { LayoutDashboard, Users, Wallet, CalendarDays, LogOut, GraduationCap, Link2, Upload } from 'lucide-react';
 
 interface SidebarProps {
@@ -44,7 +45,7 @@ export default function Sidebar({ user }: SidebarProps) {
       formData.append('profileImage', file);
 
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', 'https://phpcolour.com/social/social1/mimi/api.php', true);
+      xhr.open('POST', API_URL, true);
       xhr.upload.addEventListener('progress', (e) => {
         if (e.lengthComputable) {
           const percent = Math.round((e.loaded / e.total) * 100);
@@ -83,7 +84,7 @@ export default function Sidebar({ user }: SidebarProps) {
   };
 
   const handleCopyParentLink = async () => {
-    const base = typeof window !== 'undefined' ? window.location.origin : 'https://phpcolour.com/social/social1/mimi';
+    const base = typeof window !== 'undefined' ? window.location.origin : '';
     const teacherUsername = user?.username || '';
     const link = `${base}/parent?teacher=${encodeURIComponent(teacherUsername)}`;
     try {

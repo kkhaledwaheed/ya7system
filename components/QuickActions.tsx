@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import {
   Plus, Users, ClipboardList, FileText, QrCode, X, Loader2,
   Calendar, Award, CheckCircle2, UserCheck, AlertTriangle, FileSpreadsheet, Printer,
@@ -171,7 +172,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
       const rawScore = evalScores[submissionId] !== undefined ? evalScores[submissionId] : targetSub?.score;
       const scoreVal = rawScore !== null && rawScore !== undefined && rawScore !== '' && !isNaN(Number(rawScore)) ? Number(rawScore) : null;
 
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -251,7 +252,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
 
     try {
       setActionLoading(true);
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         body: formData
       });
@@ -293,7 +294,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
 
     try {
       setActionLoading(true);
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         body: formData
       });
@@ -335,7 +336,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
 
     try {
       setActionLoading(true);
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         body: formData
       });
@@ -405,7 +406,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
       formData.append('action', 'linkCenter');
       formData.append('centerName', linkCenterTarget.name);
       formData.append('linkedCenter', finalCenter);
-      fetch('https://phpcolour.com/social/social1/mimi/api.php', { method: 'POST', body: formData }).catch(() => {});
+      fetch(API_URL, { method: 'POST', body: formData }).catch(() => {});
 
       setSuccessMsg(`تم ربط "${linkCenterTarget.name}" بـ "${finalCenter}" بنجاح 🔗`);
       setLinkCenterTarget(null);
@@ -433,7 +434,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
       formData.append('action', 'linkCenter');
       formData.append('centerName', linkCenterTarget.name);
       formData.append('linkedCenter', '');
-      fetch('https://phpcolour.com/social/social1/mimi/api.php', { method: 'POST', body: formData }).catch(() => {});
+      fetch(API_URL, { method: 'POST', body: formData }).catch(() => {});
 
       setSuccessMsg(`تم فك ربط "${linkCenterTarget.name}" بنجاح`);
       setLinkCenterTarget(null);
@@ -476,7 +477,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
       formData.append('note', `دفع المدرس ${teacherName} للسنتر`);
       formData.append('teacherUsername', currentUser?.teacherUsername || currentUser?.username || '');
 
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         body: formData,
       });
@@ -557,7 +558,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     }
 
     try {
-      const response = await fetch('https://phpcolour.com/social/social1/mimi/api.php?action=addExamScores', {
+      const response = await fetch(buildApiUrl('action=addExamScores'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(scoresToSave),
@@ -623,7 +624,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     setDbLoading(true);
     try {
       const scope = currentUser?.teacherUsername || currentUser?.username || '';
-      const url = scope ? `https://phpcolour.com/social/social1/mimi/api.php?teacherUsername=${encodeURIComponent(scope)}` : 'https://phpcolour.com/social/social1/mimi/api.php';
+      const url = scope ? buildApiUrl(`teacherUsername=${encodeURIComponent(scope)}`) : API_URL;
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
@@ -751,7 +752,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     try {
       if (studentMode === 'single') {
         // ── Single student ──────────────────────────────
-        const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+        const res = await fetch(API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -781,7 +782,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
         const errors: string[] = [];
 
         for (const row of filledRows) {
-          const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+          const res = await fetch(API_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -838,7 +839,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     const newExamId = `exam-${Date.now()}`;
 
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -938,7 +939,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     setSuccessMsg('');
 
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -977,7 +978,7 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
     setSuccessMsg('');
 
     try {
-      const res = await fetch('https://phpcolour.com/social/social1/mimi/api.php', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1417,15 +1418,18 @@ export default function QuickActions({ onRefresh }: QuickActionsProps) {
               </div>
             </button>
 
-            <button
-              onClick={() => openModal('whatsapp')}
-              className="flex items-center gap-3.5 rounded-2xl bg-white dark:bg-zinc-900 shadow-xl border border-zinc-200 dark:border-zinc-800 py-3 px-4.5 text-sm font-extrabold text-zinc-700 dark:text-zinc-350 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer shrink-0 transition-all hover:scale-105"
-            >
-              <span>واتساب</span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400">
-                <MessageCircle className="h-5 w-5" />
-              </div>
-            </button>
+            {/* زر الواتساب مخفي عن العملاء حالياً مع الإبقاء على الكود والنافذة الخاصة به */}
+            {false && (
+              <button
+                onClick={() => openModal('whatsapp')}
+                className="flex items-center gap-3.5 rounded-2xl bg-white dark:bg-zinc-900 shadow-xl border border-zinc-200 dark:border-zinc-800 py-3 px-4.5 text-sm font-extrabold text-zinc-700 dark:text-zinc-350 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer shrink-0 transition-all hover:scale-105"
+              >
+                <span>واتساب</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400">
+                  <MessageCircle className="h-5 w-5" />
+                </div>
+              </button>
+            )}
 
             <button
               onClick={() => openModal('sanatar')}
