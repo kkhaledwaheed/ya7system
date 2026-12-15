@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter, usePathname, useParams } from 'next/navigation';
-import { API_URL } from '@/lib/api';
+import { API_URL, buildApiUrl } from '@/lib/api';
 import { LayoutDashboard, Users, Wallet, CalendarDays, LogOut, GraduationCap, Link2, Upload } from 'lucide-react';
 
 interface SidebarProps {
@@ -30,6 +30,20 @@ export default function Sidebar({ user }: SidebarProps) {
     localStorage.removeItem('mimi_user');
     router.push('/login');
   };
+
+  useEffect(() => {
+    if (!user?.username) return;
+    fetch(buildApiUrl(`action=checkSession&username=${encodeURIComponent(user.username)}`))
+      .then(async (r) => {
+        if (r.status === 403) {
+          const d = await r.json().catch(() => ({}));
+          localStorage.removeItem('mimi_user');
+          const msg = d?.error || 'انتهت مدة اشتراكك في النظام. يرجى التواصل مع الإدارة لتجديد الاشتراك.';
+          router.push(`/login?msg=${encodeURIComponent(msg)}`);
+        }
+      })
+      .catch(() => {});
+  }, [user?.username, router]);
 
   const handleUploadImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];

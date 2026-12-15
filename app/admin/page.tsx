@@ -45,8 +45,20 @@ export default function AdminUsersPage() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<'admin' | 'assistant'>('admin');
   const [teacherUsername, setTeacherUsername] = useState('');
+  const [validityType, setValidityType] = useState<'LIFETIME' | 'TIME_LIMITED'>('TIME_LIMITED');
+  const [durationPreset, setDurationPreset] = useState<'1_MONTH' | 'FULL_TERM' | 'FULL_YEAR' | 'CUSTOM'>('FULL_YEAR');
+  const [customExpiryDate, setCustomExpiryDate] = useState('2027-06-30');
   const [showPassword, setShowPassword] = useState(false);
   const [confirmModal, setConfirmModal] = useState(false);
+
+  // ─── Modal: تعديل وتمديد الاشتراك ─────────────────────────────────────────
+  const [editSubModal, setEditSubModal] = useState(false);
+  const [editSubUser, setEditSubUser] = useState<any>(null);
+  const [editValidityType, setEditValidityType] = useState<'LIFETIME' | 'TIME_LIMITED'>('TIME_LIMITED');
+  const [editDurationPreset, setEditDurationPreset] = useState<'1_MONTH' | 'FULL_TERM' | 'FULL_YEAR' | 'CUSTOM'>('FULL_YEAR');
+  const [editCustomDate, setEditCustomDate] = useState('2027-06-30');
+  const [editStatus, setEditStatus] = useState<'ACTIVE' | 'SUSPENDED'>('ACTIVE');
+  const [editSubSaving, setEditSubSaving] = useState(false);
 
   // ─── السناتر المسجلة (ثابتة – يمكن جلبها من API لاحقاً) ─────────────────
   const registeredCenters = [
@@ -170,12 +182,114 @@ export default function AdminUsersPage() {
     setConfirmModal(true);
   };
 
+  const computeValidityPayload = (
+    vType: 'LIFETIME' | 'TIME_LIMITED',
+    preset: '1_MONTH' | 'FULL_TERM' | 'FULL_YEAR' | 'CUSTOM',
+    customDate: string
+  ) => {
+    if (vType === 'LIFETIME') {
+      return {
+        validityType: 'LIFETIME' as const,
+        validityDurationLabel: 'مفتوح مدى الحياة',
+        validityExpiresAt: null as string | null,
+      };
+    }
+    const target = new Date();
+    let label = 'محدد المدة';
+    if (preset === '1_MONTH') {
+      target.setDate(target.getDate() + 30);
+      label = 'شهر واحد';
+    } else if (preset === 'FULL_TERM') {
+      target.setDate(target.getDate() + 120);
+      label = 'فصل دراسي (ترم)';
+    } else if (preset === 'FULL_YEAR') {
+      target.setDate(target.getDate() + 365);
+      label = 'سنة دراسية كاملة';
+    } else {
+      const parsed = new Date(`${customDate}T23:59:59`);
+      if (!isNaN(parsed.getTime())) target.setTime(parsed.getTime());
+      label = `محدد حتى ${target.toLocaleDateString('ar-EG')}`;
+    }
+    return {
+      validityType: 'TIME_LIMITED' as const,
+      validityDurationLabel: label,
+      validityExpiresAt: target.toISOString(),
+    };
+  };
+
+  const openEditSub = (u: any) => {
+    setEditSubUser(u);
+    setEditValidityType(u.validityType === 'TIME_LIMITED' ? 'TIME_LIMITED' : 'LIFETIME');
+    setEditDurationPreset('FULL_YEAR');
+    setEditCustomDate(
+      u.validityExpiresAt ? new Date(u.validityExpiresAt).toISOString().split('T')[0] : '2027-06-30'
+    );
+    setEditStatus(u.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE');
+    setEditSubModal(true);
+  };
+
+  const confirmEditSub = async () => {
+    if (!editSubUser) return;
+    setEditSubSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      const validity = computeValidityPayload(editValidityType, editDurationPreset, editCustomDate);
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'updateUserSubscription',
+          username: editSubUser.username,
+          status: editStatus,
+          ...validity,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'فشل تحديث الاشتراك');
+      setSuccess(`تم تحديث اشتراك وحالة ${editSubUser.name} بنجاح`);
+      setEditSubModal(false);
+      await loadUsers();
+    } catch (e: any) {
+      setError(e.message || 'حدث خطأ أثناء تحديث الاشتراك');
+    } finally {
+      setEditSubSaving(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (u: any) => {
+    const nextStatus = u.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
+    try {
+      setError('');
+      setSuccess('');
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'updateUserSubscription',
+          username: u.username,
+          status: nextStatus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'فشل تغيير حالة الحساب');
+      setSuccess(nextStatus === 'SUSPENDED' ? `تم إيقاف حساب ${u.name}` : `تم تفعيل حساب ${u.name}`);
+      await loadUsers();
+    } catch (e: any) {
+      setError(e.message || 'تعذر تحديث حالة الحساب');
+    }
+  };
+
   const confirmCreate = async () => {
     setConfirmModal(false);
     setSaving(true);
     setError('');
     setSuccess('');
     try {
+      const validity =
+        role === 'admin'
+          ? computeValidityPayload(validityType, durationPreset, customExpiryDate)
+          : { validityType: 'LIFETIME', validityDurationLabel: 'تابع للمدرس', validityExpiresAt: null };
       const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -186,6 +300,7 @@ export default function AdminUsersPage() {
           name: name.trim(),
           role,
           teacherUsername: role === 'assistant' ? teacherUsername : null,
+          ...validity,
         }),
       });
       const data = await res.json();
@@ -598,6 +713,73 @@ export default function AdminUsersPage() {
                     </div>
                   </div>
 
+                  {/* Subscription validity (admin/teacher only) */}
+                  {role === 'admin' && (
+                    <div style={{ background: C.surfaceContainerLow, borderRadius: 10, padding: 12, border: `1px solid ${C.outlineVariant}60`, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: C.onSurface, display: 'block' }}>مدة صلاحية الاشتراك *</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => setValidityType('LIFETIME')}
+                          style={{
+                            padding: '8px 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                            border: `2px solid ${validityType === 'LIFETIME' ? '#059669' : C.outlineVariant}`,
+                            background: validityType === 'LIFETIME' ? '#ecfdf5' : 'white',
+                            color: validityType === 'LIFETIME' ? '#065f46' : C.onSurface,
+                          }}
+                        >
+                          مدى الحياة
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setValidityType('TIME_LIMITED')}
+                          style={{
+                            padding: '8px 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                            border: `2px solid ${validityType === 'TIME_LIMITED' ? C.secondary : C.outlineVariant}`,
+                            background: validityType === 'TIME_LIMITED' ? C.secondaryFixed : 'white',
+                            color: validityType === 'TIME_LIMITED' ? C.secondary : C.onSurface,
+                          }}
+                        >
+                          محدد المدة
+                        </button>
+                      </div>
+                      {validityType === 'TIME_LIMITED' && (
+                        <>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+                            {[
+                              { id: '1_MONTH', label: 'شهر' },
+                              { id: 'FULL_TERM', label: 'ترم' },
+                              { id: 'FULL_YEAR', label: 'سنة' },
+                              { id: 'CUSTOM', label: 'تاريخ' },
+                            ].map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setDurationPreset(p.id as any)}
+                                style={{
+                                  padding: '6px 4px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                                  border: `1px solid ${durationPreset === p.id ? C.secondary : C.outlineVariant}`,
+                                  background: durationPreset === p.id ? C.secondary : 'white',
+                                  color: durationPreset === p.id ? 'white' : C.onSurface,
+                                }}
+                              >
+                                {p.label}
+                              </button>
+                            ))}
+                          </div>
+                          {durationPreset === 'CUSTOM' && (
+                            <input
+                              type="date"
+                              value={customExpiryDate}
+                              onChange={e => setCustomExpiryDate(e.target.value)}
+                              style={{ width: '100%', height: 36, padding: '0 10px', borderRadius: 8, border: `1px solid ${C.outlineVariant}`, fontSize: 12, fontFamily: 'monospace', background: 'white' }}
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {/* Teacher link (assistant only) */}
                   {role === 'assistant' && (
                     <div>
@@ -665,7 +847,7 @@ export default function AdminUsersPage() {
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
                     <thead>
                       <tr style={{ background: C.surface, borderBottom: `1px solid ${C.outlineVariant}50` }}>
-                        {['المستخدم والدور', 'اسم المستخدم', 'الحساب المرتبط', 'السنتر', 'الصلاحيات', 'الإجراءات'].map(h => (
+                        {['المستخدم والدور', 'اسم المستخدم', 'الحساب المرتبط', 'السنتر', 'الاشتراك والمتبقي', 'الصلاحيات', 'الإجراءات'].map(h => (
                           <th key={h} style={{ padding: '10px 16px', fontSize: 11, fontWeight: 600, color: C.onSurfaceVariant, whiteSpace: 'nowrap' }}>{h}</th>
                         ))}
                       </tr>
@@ -673,7 +855,7 @@ export default function AdminUsersPage() {
                     <tbody>
                       {users.length === 0 ? (
                         <tr>
-                          <td colSpan={6} style={{ padding: '48px 24px', textAlign: 'center', color: C.outline, fontSize: 14 }}>
+                          <td colSpan={7} style={{ padding: '48px 24px', textAlign: 'center', color: C.outline, fontSize: 14 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                               <span className="mat-icon" style={{ fontSize: 40, color: C.outlineVariant }}>person_off</span>
                               <p style={{ margin: 0 }}>لا توجد حسابات مسجلة بعد</p>
@@ -712,6 +894,47 @@ export default function AdminUsersPage() {
                                 : <span style={{ color: C.outlineVariant }}>—</span>
                               }
                             </td>
+                            {/* center */}
+                            <td style={{ padding: '12px 16px', fontSize: 12 }}>
+                              {u.linkedCenter
+                                ? <span style={{ background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600 }}>{u.linkedCenter}</span>
+                                : <span style={{ color: C.outlineVariant }}>—</span>
+                              }
+                            </td>
+                            {/* subscription & remaining days */}
+                            <td style={{ padding: '12px 16px', fontSize: 11 }}>
+                              {u.status === 'SUSPENDED' ? (
+                                <span style={{ background: C.errorContainer, color: C.error, padding: '3px 8px', borderRadius: 6, fontWeight: 700, display: 'inline-block' }}>موقوف</span>
+                              ) : u.role === 'assistant' ? (
+                                <span style={{ color: C.onSurfaceVariant }}>يتبع اشتراك {u.teacherUsername || 'المدرس'}</span>
+                              ) : u.validityType === 'TIME_LIMITED' ? (
+                                u.isExpired ? (
+                                  <div>
+                                    <span style={{ background: C.errorContainer, color: C.error, padding: '3px 8px', borderRadius: 6, fontWeight: 700, display: 'inline-block' }}>منتهي الصلاحية</span>
+                                    {u.validityExpiresAt && (
+                                      <div style={{ color: C.outline, fontSize: 10, marginTop: 2, fontFamily: 'monospace' }}>
+                                        انتهى: {new Date(u.validityExpiresAt).toLocaleDateString('ar-EG')}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <span style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '3px 8px', borderRadius: 6, fontWeight: 700, display: 'inline-block' }}>
+                                      متبقي: {u.remainingDays ?? 0} يوم
+                                    </span>
+                                    {u.validityExpiresAt && (
+                                      <div style={{ color: C.onSurfaceVariant, fontSize: 10, marginTop: 2, fontFamily: 'monospace' }}>
+                                        حتى: {new Date(u.validityExpiresAt).toLocaleDateString('ar-EG')}
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              ) : (
+                                <span style={{ background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', padding: '3px 8px', borderRadius: 6, fontWeight: 700, display: 'inline-block' }}>
+                                  مدى الحياة
+                                </span>
+                              )}
+                            </td>
                             {/* role badge */}
                             <td style={{ padding: '12px 16px' }}>
                               <span style={{
@@ -727,18 +950,18 @@ export default function AdminUsersPage() {
                             </td>
                             {/* actions */}
                             <td style={{ padding: '12px 16px' }}>
-                              <div className="flex items-center gap-2">
-                                <button title="عرض التفاصيل" style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.outlineVariant}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.onSurfaceVariant, transition: 'all 0.15s' }}
-                                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = C.secondary; (e.currentTarget as HTMLElement).style.color = C.secondary; }}
-                                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = C.outlineVariant; (e.currentTarget as HTMLElement).style.color = C.onSurfaceVariant; }}
-                                >
-                                  <span className="mat-icon" style={{ fontSize: 15 }}>visibility</span>
+                              <div className="flex items-center gap-1.5">
+                                <button title="تجديد / تعديل الاشتراك" onClick={() => openEditSub(u)} style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.outlineVariant}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.secondary, transition: 'all 0.15s' }}>
+                                  <span className="mat-icon" style={{ fontSize: 15 }}>schedule</span>
                                 </button>
-                                <button title="تعديل الحساب" style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.outlineVariant}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.onSurfaceVariant, transition: 'all 0.15s' }}
-                                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = C.secondary; (e.currentTarget as HTMLElement).style.color = C.secondary; }}
-                                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = C.outlineVariant; (e.currentTarget as HTMLElement).style.color = C.onSurfaceVariant; }}
-                                >
-                                  <span className="mat-icon" style={{ fontSize: 15 }}>edit</span>
+                                <button title={u.status === 'SUSPENDED' ? 'إعادة تفعيل الحساب' : 'إيقاف الحساب'} onClick={() => handleToggleUserStatus(u)} style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.outlineVariant}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: u.status === 'SUSPENDED' ? '#059669' : C.error, transition: 'all 0.15s' }}>
+                                  <span className="mat-icon" style={{ fontSize: 15 }}>{u.status === 'SUSPENDED' ? 'check_circle' : 'block'}</span>
+                                </button>
+                                <button title="ربط بسنتر" onClick={() => openLinkCenter(u)} style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.outlineVariant}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669', transition: 'all 0.15s' }}>
+                                  <span className="mat-icon" style={{ fontSize: 15 }}>apartment</span>
+                                </button>
+                                <button title="تسجيل دفعة" onClick={() => openPayment(u)} style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.outlineVariant}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.onSurfaceVariant, transition: 'all 0.15s' }}>
+                                  <span className="mat-icon" style={{ fontSize: 15 }}>payments</span>
                                 </button>
                               </div>
                             </td>
@@ -796,6 +1019,7 @@ export default function AdminUsersPage() {
                       { label: 'الاسم الكامل', value: name },
                       { label: 'اسم المستخدم', value: username, mono: true },
                       { label: 'نوع الحساب', value: role === 'admin' ? 'مدرس / مدير' : 'مساعد' },
+                      ...(role === 'admin' ? [{ label: 'الاشتراك', value: validityType === 'LIFETIME' ? 'مدى الحياة' : durationPreset === '1_MONTH' ? 'شهر واحد' : durationPreset === 'FULL_TERM' ? 'فصل دراسي' : durationPreset === 'FULL_YEAR' ? 'سنة دراسية' : customExpiryDate }] : []),
                       ...(role === 'assistant' ? [{ label: 'المدرس المرتبط', value: teacherUsername, mono: true }] : []),
                     ].map(row => (
                       <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 8, borderBottom: `1px solid ${C.outlineVariant}30` }}>
@@ -823,6 +1047,126 @@ export default function AdminUsersPage() {
                 >
                   <span className="mat-icon" style={{ fontSize: 16 }}>rocket_launch</span>
                   تأكيد وإنشاء الآن
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════
+            MODAL: تعديل وتمديد الاشتراك
+        ══════════════════════════════════════════════════════════════════ */}
+        {editSubModal && editSubUser && (
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'rgba(9,20,38,0.6)', backdropFilter: 'blur(4px)' }}
+            onClick={e => { if (e.target === e.currentTarget) setEditSubModal(false); }}
+          >
+            <div style={{ background: C.surfaceContainerLowest, borderRadius: 16, maxWidth: 440, width: '100%', border: `1px solid ${C.outlineVariant}`, boxShadow: '0 20px 60px rgba(0,0,0,0.25)', overflow: 'hidden' }}>
+              <div style={{ padding: '18px 24px', borderBottom: `1px solid ${C.outlineVariant}60`, background: C.surfaceContainerLow, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <h3 style={{ fontSize: 15, fontWeight: 700, color: C.primary, margin: 0 }}>تمديد وتعديل اشتراك الحساب</h3>
+                  <p style={{ fontSize: 12, color: C.onSurfaceVariant, margin: 0 }}>{editSubUser.name} ({editSubUser.username})</p>
+                </div>
+                <button onClick={() => setEditSubModal(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: C.outline }}>
+                  <span className="mat-icon" style={{ fontSize: 20 }}>close</span>
+                </button>
+              </div>
+              <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setEditStatus('ACTIVE')}
+                    style={{
+                      padding: '8px 10px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                      border: `2px solid ${editStatus === 'ACTIVE' ? '#059669' : C.outlineVariant}`,
+                      background: editStatus === 'ACTIVE' ? '#ecfdf5' : 'white',
+                      color: editStatus === 'ACTIVE' ? '#065f46' : C.onSurface,
+                    }}
+                  >
+                    حساب نشط
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditStatus('SUSPENDED')}
+                    style={{
+                      padding: '8px 10px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                      border: `2px solid ${editStatus === 'SUSPENDED' ? C.error : C.outlineVariant}`,
+                      background: editStatus === 'SUSPENDED' ? C.errorContainer : 'white',
+                      color: editStatus === 'SUSPENDED' ? C.error : C.onSurface,
+                    }}
+                  >
+                    موقوف مؤقتاً
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setEditValidityType('LIFETIME')}
+                    style={{
+                      padding: '8px 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                      border: `2px solid ${editValidityType === 'LIFETIME' ? '#059669' : C.outlineVariant}`,
+                      background: editValidityType === 'LIFETIME' ? '#ecfdf5' : 'white',
+                      color: editValidityType === 'LIFETIME' ? '#065f46' : C.onSurface,
+                    }}
+                  >
+                    مدى الحياة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditValidityType('TIME_LIMITED')}
+                    style={{
+                      padding: '8px 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                      border: `2px solid ${editValidityType === 'TIME_LIMITED' ? C.secondary : C.outlineVariant}`,
+                      background: editValidityType === 'TIME_LIMITED' ? C.secondaryFixed : 'white',
+                      color: editValidityType === 'TIME_LIMITED' ? C.secondary : C.onSurface,
+                    }}
+                  >
+                    محدد المدة
+                  </button>
+                </div>
+                {editValidityType === 'TIME_LIMITED' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+                      {[
+                        { id: '1_MONTH', label: '+ شهر' },
+                        { id: 'FULL_TERM', label: '+ ترم' },
+                        { id: 'FULL_YEAR', label: '+ سنة' },
+                        { id: 'CUSTOM', label: 'تاريخ' },
+                      ].map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setEditDurationPreset(p.id as any)}
+                          style={{
+                            padding: '6px 4px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                            border: `1px solid ${editDurationPreset === p.id ? C.secondary : C.outlineVariant}`,
+                            background: editDurationPreset === p.id ? C.secondary : 'white',
+                            color: editDurationPreset === p.id ? 'white' : C.onSurface,
+                          }}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                    {editDurationPreset === 'CUSTOM' && (
+                      <input
+                        type="date"
+                        value={editCustomDate}
+                        onChange={e => setEditCustomDate(e.target.value)}
+                        style={{ width: '100%', height: 38, padding: '0 10px', borderRadius: 8, border: `1px solid ${C.outlineVariant}`, fontSize: 12, fontFamily: 'monospace' }}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+              <div style={{ padding: '14px 24px', borderTop: `1px solid ${C.outlineVariant}60`, background: `${C.surfaceContainerLow}30`, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+                <button onClick={() => setEditSubModal(false)} style={{ height: 36, padding: '0 16px', borderRadius: 8, border: `1px solid ${C.outlineVariant}`, background: 'white', color: C.onSurface, fontSize: 13, cursor: 'pointer' }}>إلغاء</button>
+                <button
+                  onClick={confirmEditSub}
+                  disabled={editSubSaving}
+                  style={{ height: 36, padding: '0 20px', borderRadius: 8, border: 'none', background: C.secondary, color: 'white', fontSize: 13, fontWeight: 700, cursor: editSubSaving ? 'not-allowed' : 'pointer' }}
+                >
+                  {editSubSaving ? 'جاري الحفظ...' : 'حفظ وتطبيق'}
                 </button>
               </div>
             </div>

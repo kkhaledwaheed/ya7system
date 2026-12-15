@@ -122,6 +122,36 @@ try {
         $pdo->exec("ALTER TABLE users ADD COLUMN profileImage TEXT NULL");
     }
 
+    $checkUserStatusCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'status'");
+    if ($checkUserStatusCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'");
+    }
+
+    $checkUserValidityTypeCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'validityType'");
+    if ($checkUserValidityTypeCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN validityType VARCHAR(20) NOT NULL DEFAULT 'LIFETIME'");
+    }
+
+    $checkUserValidityLabelCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'validityDurationLabel'");
+    if ($checkUserValidityLabelCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN validityDurationLabel VARCHAR(100) NULL");
+    }
+
+    $checkUserValidityExpCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'validityExpiresAt'");
+    if ($checkUserValidityExpCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN validityExpiresAt DATETIME NULL");
+    }
+
+    $checkUserLinkedCenterCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'linkedCenter'");
+    if ($checkUserLinkedCenterCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN linkedCenter VARCHAR(150) NULL");
+    }
+
+    $checkUserCreatedAtCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'createdAt'");
+    if ($checkUserCreatedAtCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+    }
+
     $checkUsersTeacherFk = $pdo->query("SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'teacherUsername' LIMIT 1");
     $fkUser = $checkUsersTeacherFk->fetch();
     if (!$fkUser) {
@@ -249,11 +279,156 @@ function callWhatsAppService($endpoint, $method = 'GET', $data = null) {
     return $decoded !== null ? $decoded : ['raw' => $response];
 }
 
+function normalizeValidityDate($rawDate) {
+    if ($rawDate === null) return null;
+    $trimmed = trim((string)$rawDate);
+    if ($trimmed === '') return null;
+    try {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed)) {
+            $dt = new DateTime($trimmed . ' 23:59:59');
+            return $dt->format('Y-m-d H:i:s');
+        }
+        $dt = new DateTime($trimmed);
+        $dt->setTimezone(new DateTimeZone(date_default_timezone_get()));
+        return $dt->format('Y-m-d H:i:s');
+    } catch (Exception $e) {
+        return null;
+    }
+}
+
+function formatValidityIso($mysqlDatetime) {
+    if (!$mysqlDatetime) return null;
+    try {
+        $dt = new DateTime($mysqlDatetime);
+        return $dt->format(DATE_ATOM);
+    } catch (Exception $e) {
+        return $mysqlDatetime;
+    }
+}
+
+function enrichUserSubscriptionMeta($user) {
+    if (!is_array($user)) return $user;
+    $validityType = strtoupper(trim((string)($user['validityType'] ?? 'LIFETIME')));
+    if (!in_array($validityType, ['LIFETIME', 'TIME_LIMITED'], true)) {
+        $validityType = 'LIFETIME';
+    }
+    $status = strtoupper(trim((string)($user['status'] ?? 'ACTIVE')));
+    if (!in_array($status, ['ACTIVE', 'SUSPENDED'], true)) {
+        $status = 'ACTIVE';
+    }
+    $expiresRaw = $user['validityExpiresAt'] ?? null;
+    $expiresIso = $expiresRaw ? formatValidityIso($expiresRaw) : null;
+
+    $isExpired = false;
+    $remainingDays = null;
+    if ($validityType === 'TIME_LIMITED' && $expiresRaw) {
+        $expTs = strtotime($expiresRaw);
+        $nowTs = time();
+        if ($expTs !== false) {
+            $diff = $expTs - $nowTs;
+            if ($diff < 0) {
+                $isExpired = true;
+                $remainingDays = 0;
+            } else {
+                $remainingDays = (int)ceil($diff / 86400);
+            }
+        }
+    }
+
+    $user['status'] = $status;
+    $user['validityType'] = $validityType;
+    $user['validityDurationLabel'] = $user['validityDurationLabel'] ?? ($validityType === 'LIFETIME' ? 'مفتوح مدى الحياة' : null);
+    $user['validityExpiresAt'] = $expiresIso;
+    $user['isExpired'] = $isExpired;
+    $user['remainingDays'] = $remainingDays;
+    $user['linkedCenter'] = $user['linkedCenter'] ?? null;
+    return $user;
+}
+
+function evaluateUserLoginAccess($pdo, $user) {
+    $meta = enrichUserSubscriptionMeta($user);
+    if (($meta['status'] ?? 'ACTIVE') === 'SUSPENDED') {
+        return [
+            'allowed' => false,
+            'expired' => false,
+            'error' => 'تم إيقاف هذا الحساب مؤقتاً. يرجى التواصل مع الإدارة لتفعيله.'
+        ];
+    }
+
+    if (($meta['validityType'] ?? 'LIFETIME') === 'TIME_LIMITED' && ($meta['isExpired'] ?? false)) {
+        $expDateLabel = $meta['validityExpiresAt'] ? date('Y-m-d', strtotime($meta['validityExpiresAt'])) : '';
+        return [
+            'allowed' => false,
+            'expired' => true,
+            'validityExpiresAt' => $meta['validityExpiresAt'],
+            'error' => 'انتهت مدة اشتراكك في النظام' . ($expDateLabel ? " بتاريخ {$expDateLabel}" : '') . '. يرجى التواصل مع الإدارة لتجديد الاشتراك.'
+        ];
+    }
+
+    if (($meta['role'] ?? '') === 'assistant' && !empty($meta['teacherUsername'])) {
+        $tStmt = $pdo->prepare("SELECT username, name, role, status, validityType, validityDurationLabel, validityExpiresAt FROM users WHERE username = ? LIMIT 1");
+        $tStmt->execute([$meta['teacherUsername']]);
+        $teacher = $tStmt->fetch();
+        if ($teacher) {
+            $tMeta = enrichUserSubscriptionMeta($teacher);
+            if (($tMeta['status'] ?? 'ACTIVE') === 'SUSPENDED') {
+                return [
+                    'allowed' => false,
+                    'expired' => false,
+                    'error' => 'تم إيقاف حساب المدرس المرتبط بهذا الحساب مؤقتاً. يرجى التواصل مع الإدارة.'
+                ];
+            }
+            if (($tMeta['validityType'] ?? 'LIFETIME') === 'TIME_LIMITED' && ($tMeta['isExpired'] ?? false)) {
+                $expDateLabel = $tMeta['validityExpiresAt'] ? date('Y-m-d', strtotime($tMeta['validityExpiresAt'])) : '';
+                return [
+                    'allowed' => false,
+                    'expired' => true,
+                    'validityExpiresAt' => $tMeta['validityExpiresAt'],
+                    'error' => 'انتهت مدة اشتراك المدرس المرتبط بحسابك' . ($expDateLabel ? " بتاريخ {$expDateLabel}" : '') . '. يرجى التواصل مع الإدارة لتجديد الاشتراك.'
+                ];
+            }
+        }
+    }
+
+    return ['allowed' => true, 'expired' => false, 'user' => $meta];
+}
+
 $method = $_SERVER['REQUEST_METHOD'];
 
 // Fast WhatsApp status check in GET
 if ($method === 'GET' && isset($_GET['action']) && $_GET['action'] === 'whatsappStatus') {
     echo json_encode(callWhatsAppService('/status'));
+    exit;
+}
+
+// Fast Session / Subscription check in GET
+if ($method === 'GET' && isset($_GET['action']) && $_GET['action'] === 'checkSession') {
+    $username = trim((string)($_GET['username'] ?? ''));
+    if ($username === '') {
+        http_response_code(400);
+        echo json_encode(['valid' => false, 'error' => 'اسم المستخدم مطلوب']);
+        exit;
+    }
+    $stmt = $pdo->prepare("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? LIMIT 1");
+    $stmt->execute([$username]);
+    $user = $stmt->fetch();
+    if (!$user) {
+        http_response_code(404);
+        echo json_encode(['valid' => false, 'error' => 'الحساب غير موجود']);
+        exit;
+    }
+    $access = evaluateUserLoginAccess($pdo, $user);
+    if (!$access['allowed']) {
+        http_response_code(403);
+        echo json_encode([
+            'valid' => false,
+            'expired' => $access['expired'],
+            'validityExpiresAt' => $access['validityExpiresAt'] ?? null,
+            'error' => $access['error']
+        ]);
+        exit;
+    }
+    echo json_encode(['valid' => true, 'expired' => false, 'user' => $access['user']]);
     exit;
 }
 
@@ -265,8 +440,9 @@ if ($method === 'GET') {
         $teacherUsernameScope = trim((string)($_GET['teacherUsername'] ?? ''));
 
         // 1. Fetch Users
-        $stmt = $pdo->query("SELECT username, name, role, teacherUsername, profileImage FROM users");
-        $users = $stmt->fetchAll();
+        $stmt = $pdo->query("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users");
+        $usersRaw = $stmt->fetchAll();
+        $users = array_map('enrichUserSubscriptionMeta', $usersRaw);
 
         // 2. Fetch Years
         $stmt = $pdo->query("SELECT year FROM years");
@@ -876,10 +1052,10 @@ if ($method === 'POST') {
         }
         // 1. ACTION: LOGIN
         if ($action === 'login') {
-            $username = $body['username'] ?? '';
-            $password = $body['password'] ?? '';
+            $username = trim((string)($body['username'] ?? ''));
+            $password = (string)($body['password'] ?? '');
 
-            $stmt = $pdo->prepare("SELECT username, name, role, teacherUsername, profileImage FROM users WHERE username = ? AND passwordHash = ?");
+            $stmt = $pdo->prepare("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? AND passwordHash = ?");
             $stmt->execute([$username, $password]);
             $user = $stmt->fetch();
 
@@ -888,7 +1064,19 @@ if ($method === 'POST') {
                 echo json_encode(['error' => 'اسم المستخدم أو كلمة المرور غير صحيحة']);
                 exit;
             }
-            echo json_encode($user);
+
+            $access = evaluateUserLoginAccess($pdo, $user);
+            if (!$access['allowed']) {
+                http_response_code(403);
+                echo json_encode([
+                    'error' => $access['error'],
+                    'expired' => $access['expired'],
+                    'validityExpiresAt' => $access['validityExpiresAt'] ?? null
+                ]);
+                exit;
+            }
+
+            echo json_encode($access['user']);
             exit;
         }
 
@@ -899,10 +1087,37 @@ if ($method === 'POST') {
             $password = trim((string)($body['password'] ?? ''));
             $role = isset($body['role']) ? strtolower(trim((string)$body['role'])) : 'assistant';
             $teacherUsername = isset($body['teacherUsername']) && trim((string)$body['teacherUsername']) !== '' ? trim((string)$body['teacherUsername']) : null;
+            $profileImage = isset($body['profileImage']) && trim((string)$body['profileImage']) !== '' ? trim((string)$body['profileImage']) : null;
+            $status = isset($body['status']) ? strtoupper(trim((string)$body['status'])) : 'ACTIVE';
+            if (!in_array($status, ['ACTIVE', 'SUSPENDED'], true)) {
+                $status = 'ACTIVE';
+            }
+            $validityType = isset($body['validityType']) ? strtoupper(trim((string)$body['validityType'])) : 'LIFETIME';
+            if (!in_array($validityType, ['LIFETIME', 'TIME_LIMITED'], true)) {
+                $validityType = 'LIFETIME';
+            }
+            $validityDurationLabel = isset($body['validityDurationLabel']) && trim((string)$body['validityDurationLabel']) !== ''
+                ? trim((string)$body['validityDurationLabel'])
+                : ($validityType === 'LIFETIME' ? 'مفتوح مدى الحياة' : 'محدد المدة');
+            $validityExpiresAt = $validityType === 'TIME_LIMITED'
+                ? normalizeValidityDate($body['validityExpiresAt'] ?? null)
+                : null;
+
+            if ($validityType === 'TIME_LIMITED' && !$validityExpiresAt) {
+                http_response_code(400);
+                echo json_encode(['error' => 'تاريخ انتهاء الاشتراك مطلوب للحسابات محددة المدة']);
+                exit;
+            }
 
             if (!$name || !$username || !$password) {
                 http_response_code(400);
                 echo json_encode(['error' => 'الاسم واسم المستخدم وكلمة المرور مطلوبة']);
+                exit;
+            }
+
+            if (strlen($username) > 50) {
+                http_response_code(400);
+                echo json_encode(['error' => 'اسم المستخدم في نظام MAMI يجب ألا يتجاوز 50 حرفاً']);
                 exit;
             }
 
@@ -926,7 +1141,7 @@ if ($method === 'POST') {
             $check->execute([$username]);
             if ($check->fetchColumn()) {
                 http_response_code(409);
-                echo json_encode(['error' => 'اسم المستخدم موجود مسبقًا']);
+                echo json_encode(['error' => 'اسم المستخدم موجود مسبقًا في نظام MAMI']);
                 exit;
             }
 
@@ -941,10 +1156,124 @@ if ($method === 'POST') {
                 }
             }
 
-            $stmt = $pdo->prepare("INSERT INTO users (username, passwordHash, name, role, teacherUsername) VALUES (?, ?, ?, ?, ?)");
-            $stmt->execute([$username, $password, $name, $role, $teacherUsername]);
+            $stmt = $pdo->prepare("INSERT INTO users (username, passwordHash, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $stmt->execute([$username, $password, $name, $role, $teacherUsername, $profileImage, $status, $validityType, $validityDurationLabel, $validityExpiresAt]);
 
-            echo json_encode(['success' => true, 'user' => ['username' => $username, 'name' => $name, 'role' => $role, 'teacherUsername' => $teacherUsername]]);
+            $createdUser = enrichUserSubscriptionMeta([
+                'username' => $username,
+                'name' => $name,
+                'role' => $role,
+                'teacherUsername' => $teacherUsername,
+                'profileImage' => $profileImage,
+                'status' => $status,
+                'validityType' => $validityType,
+                'validityDurationLabel' => $validityDurationLabel,
+                'validityExpiresAt' => $validityExpiresAt,
+                'linkedCenter' => null,
+            ]);
+
+            echo json_encode(['success' => true, 'user' => $createdUser]);
+            exit;
+        }
+
+        // 2b. ACTION: UPDATE USER SUBSCRIPTION / STATUS / CREDENTIALS
+        if ($action === 'updateUserSubscription') {
+            $username = trim((string)($body['username'] ?? ''));
+            if ($username === '') {
+                http_response_code(400);
+                echo json_encode(['error' => 'اسم المستخدم مطلوب']);
+                exit;
+            }
+
+            $existingStmt = $pdo->prepare("SELECT * FROM users WHERE username = ? LIMIT 1");
+            $existingStmt->execute([$username]);
+            $existing = $existingStmt->fetch();
+            if (!$existing) {
+                http_response_code(404);
+                echo json_encode(['error' => 'المستخدم غير موجود في نظام MAMI']);
+                exit;
+            }
+
+            $fields = [];
+            $params = [];
+
+            if (isset($body['name']) && trim((string)$body['name']) !== '') {
+                $fields[] = "name = ?";
+                $params[] = trim((string)$body['name']);
+            }
+            if (isset($body['password']) && trim((string)$body['password']) !== '') {
+                $fields[] = "passwordHash = ?";
+                $params[] = trim((string)$body['password']);
+            }
+            if (isset($body['profileImage'])) {
+                $img = trim((string)$body['profileImage']);
+                $fields[] = "profileImage = ?";
+                $params[] = $img !== '' ? $img : null;
+            }
+            if (isset($body['status'])) {
+                $st = strtoupper(trim((string)$body['status']));
+                if (in_array($st, ['ACTIVE', 'SUSPENDED'], true)) {
+                    $fields[] = "status = ?";
+                    $params[] = $st;
+                }
+            }
+            if (isset($body['validityType'])) {
+                $vt = strtoupper(trim((string)$body['validityType']));
+                if (in_array($vt, ['LIFETIME', 'TIME_LIMITED'], true)) {
+                    $fields[] = "validityType = ?";
+                    $params[] = $vt;
+                    if ($vt === 'LIFETIME') {
+                        $fields[] = "validityExpiresAt = NULL";
+                        if (!isset($body['validityDurationLabel'])) {
+                            $fields[] = "validityDurationLabel = ?";
+                            $params[] = 'مفتوح مدى الحياة';
+                        }
+                    }
+                }
+            }
+            if (isset($body['validityDurationLabel'])) {
+                $lbl = trim((string)$body['validityDurationLabel']);
+                $fields[] = "validityDurationLabel = ?";
+                $params[] = $lbl !== '' ? $lbl : null;
+            }
+            if (array_key_exists('validityExpiresAt', $body) && (!isset($body['validityType']) || strtoupper(trim((string)$body['validityType'])) !== 'LIFETIME')) {
+                $norm = normalizeValidityDate($body['validityExpiresAt']);
+                $fields[] = "validityExpiresAt = ?";
+                $params[] = $norm;
+            }
+            if (array_key_exists('linkedCenter', $body)) {
+                $lc = trim((string)($body['linkedCenter'] ?? ''));
+                $fields[] = "linkedCenter = ?";
+                $params[] = $lc !== '' ? $lc : null;
+            }
+
+            if (!empty($fields)) {
+                $params[] = $username;
+                $sql = "UPDATE users SET " . implode(", ", $fields) . " WHERE username = ?";
+                $upd = $pdo->prepare($sql);
+                $upd->execute($params);
+            }
+
+            $refetch = $pdo->prepare("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? LIMIT 1");
+            $refetch->execute([$username]);
+            $updated = $refetch->fetch();
+
+            echo json_encode(['success' => true, 'user' => enrichUserSubscriptionMeta($updated)]);
+            exit;
+        }
+
+        // 2c. ACTION: LINK USER TO CENTER (JSON handler for admin page)
+        if ($action === 'linkCenter') {
+            $username = trim((string)($body['username'] ?? ''));
+            $center = trim((string)($body['center'] ?? ($body['linkedCenter'] ?? '')));
+            if ($username === '') {
+                http_response_code(400);
+                echo json_encode(['error' => 'اسم المستخدم مطلوب']);
+                exit;
+            }
+            $stmt = $pdo->prepare("UPDATE users SET linkedCenter = ? WHERE username = ?");
+            $stmt->execute([$center !== '' ? $center : null, $username]);
+            echo json_encode(['success' => true, 'username' => $username, 'linkedCenter' => $center !== '' ? $center : null]);
             exit;
         }
 

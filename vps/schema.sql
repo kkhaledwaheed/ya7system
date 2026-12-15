@@ -11,6 +11,12 @@ CREATE TABLE IF NOT EXISTS users (
     role ENUM('admin', 'assistant') NOT NULL,
     teacherUsername VARCHAR(50) NULL,
     profileImage TEXT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    validityType VARCHAR(20) NOT NULL DEFAULT 'LIFETIME',
+    validityDurationLabel VARCHAR(100) NULL,
+    validityExpiresAt DATETIME NULL,
+    linkedCenter VARCHAR(150) NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (teacherUsername) REFERENCES users(username) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

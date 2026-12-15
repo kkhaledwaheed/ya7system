@@ -13,6 +13,14 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    // Show expiry / session block reason if redirected
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const msg = sp.get('msg');
+      if (msg) {
+        setError(msg);
+      }
+    }
     // If user is already logged in, redirect to years selection
     const storedUser = localStorage.getItem('mimi_user');
     if (storedUser) {

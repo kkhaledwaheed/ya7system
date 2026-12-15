@@ -26,6 +26,20 @@ export default function YearsPage() {
     const u = JSON.parse(storedUser);
     setUser(u);
 
+    // Verify live subscription / session status
+    if (u?.username) {
+      fetch(buildApiUrl(`action=checkSession&username=${encodeURIComponent(u.username)}`))
+        .then(async (r) => {
+          if (r.status === 403) {
+            const d = await r.json().catch(() => ({}));
+            localStorage.removeItem('mimi_user');
+            const msg = d?.error || 'انتهت مدة اشتراكك في النظام. يرجى التواصل مع الإدارة لتجديد الاشتراك.';
+            router.push(`/login?msg=${encodeURIComponent(msg)}`);
+          }
+        })
+        .catch(() => {});
+    }
+
     const scope = u?.role === 'assistant' ? (u?.teacherUsername || '') : (u?.username || '');
     const url = scope ? buildApiUrl(`teacherUsername=${encodeURIComponent(scope)}`) : API_URL;
 
