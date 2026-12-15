@@ -51,6 +51,54 @@ export default function AdminUsersPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [confirmModal, setConfirmModal] = useState(false);
 
+  // ─── Embedded Super-Admin Login Gate ────────────────────────────────────────
+  const [adminLoginUser, setAdminLoginUser] = useState('');
+  const [adminLoginPass, setAdminLoginPass] = useState('');
+  const [adminLoginLoading, setAdminLoginLoading] = useState(false);
+  const [adminLoginError, setAdminLoginError] = useState('');
+
+  const getAdminHeaders = (): Record<string, string> => {
+    const h: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (currentUser?.adminToken) {
+      h['Authorization'] = `Bearer ${currentUser.adminToken}`;
+    }
+    return h;
+  };
+
+  const handleSuperAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminLoginUser.trim() || !adminLoginPass.trim()) {
+      setAdminLoginError('يرجى إدخال اسم المستخدم وكلمة المرور');
+      return;
+    }
+    setAdminLoginLoading(true);
+    setAdminLoginError('');
+    try {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'login',
+          username: adminLoginUser.trim(),
+          password: adminLoginPass,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'فشل تسجيل الدخول');
+      if (!data.isSuperAdmin || !data.adminToken) {
+        throw new Error('هذا الحساب خاص بالمدرسين/المساعدين فقط ولا يملك صلاحية الأدمن الرئيسي');
+      }
+      localStorage.setItem('mimi_user', JSON.stringify(data));
+      setCurrentUser(data);
+      setAdminLoginPass('');
+      await loadUsers();
+    } catch (err: any) {
+      setAdminLoginError(err.message || 'تعذر تسجيل الدخول');
+    } finally {
+      setAdminLoginLoading(false);
+    }
+  };
+
   // ─── Modal: تعديل وتمديد الاشتراك ─────────────────────────────────────────
   const [editSubModal, setEditSubModal] = useState(false);
   const [editSubUser, setEditSubUser] = useState<any>(null);
@@ -82,15 +130,17 @@ export default function AdminUsersPage() {
     if (!selectedCenter) return;
     setLinkSaving(true);
     try {
-      await fetch(API_URL, {
+      const res = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminHeaders(),
         body: JSON.stringify({
           action: 'linkCenter',
           username: linkCenterUser.username,
           center: selectedCenter,
         }),
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'فشل ربط السنتر');
       setSuccess(`تم ربط ${linkCenterUser.name} بـ ${selectedCenter} بنجاح`);
       setLinkCenterModal(false);
       await loadUsers();
@@ -125,7 +175,7 @@ export default function AdminUsersPage() {
     try {
       await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminHeaders(),
         body: JSON.stringify({
           action: 'recordPayment',
           username: paymentUser.username,
@@ -147,12 +197,24 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     const stored = localStorage.getItem('mimi_user');
-    if (!stored) { router.push('/login'); return; }
-    const parsed = JSON.parse(stored);
-    setCurrentUser(parsed);
-    if (parsed.role !== 'admin') { setLoading(false); return; }
-    loadUsers();
-  }, [router]);
+    if (!stored) {
+      setCurrentUser(null);
+      setLoading(false);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(stored);
+      setCurrentUser(parsed);
+      if (!parsed?.isSuperAdmin || !parsed?.adminToken) {
+        setLoading(false);
+        return;
+      }
+      loadUsers();
+    } catch {
+      setCurrentUser(null);
+      setLoading(false);
+    }
+  }, []);
 
   const loadUsers = async () => {
     try {
@@ -237,7 +299,7 @@ export default function AdminUsersPage() {
       const validity = computeValidityPayload(editValidityType, editDurationPreset, editCustomDate);
       const res = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminHeaders(),
         body: JSON.stringify({
           action: 'updateUserSubscription',
           username: editSubUser.username,
@@ -264,7 +326,7 @@ export default function AdminUsersPage() {
       setSuccess('');
       const res = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminHeaders(),
         body: JSON.stringify({
           action: 'updateUserSubscription',
           username: u.username,
@@ -292,7 +354,7 @@ export default function AdminUsersPage() {
           : { validityType: 'LIFETIME', validityDurationLabel: 'تابع للمدرس', validityExpiresAt: null };
       const res = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminHeaders(),
         body: JSON.stringify({
           action: 'createUser',
           username: username.trim(),
@@ -315,7 +377,30 @@ export default function AdminUsersPage() {
     }
   };
 
-  const teacherOptions = useMemo(() => users.filter((u: any) => u.role === 'admin'), [users]);
+  const handleDeleteUser = async (u: any) => {
+    if (u.isSuperAdmin) return;
+    if (!confirm(`هل أنت متأكد من حذف الحساب (${u.name}) نهائياً؟`)) return;
+    try {
+      setError('');
+      setSuccess('');
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: getAdminHeaders(),
+        body: JSON.stringify({
+          action: 'deleteUser',
+          username: u.username,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'فشل حذف الحساب');
+      setSuccess(`تم حذف حساب ${u.name} بنجاح`);
+      await loadUsers();
+    } catch (e: any) {
+      setError(e.message || 'تعذر حذف الحساب');
+    }
+  };
+
+  const teacherOptions = useMemo(() => users.filter((u: any) => u.role === 'admin' && !u.isSuperAdmin), [users]);
 
   // ─── Loading State ───────────────────────────────────────────────────────────
   if (loading) {
@@ -329,27 +414,78 @@ export default function AdminUsersPage() {
     );
   }
 
-  // ─── Access Denied ────────────────────────────────────────────────────────────
-  if (!currentUser || currentUser.role !== 'admin') {
+  // ─── Super-Admin Login Gate ───────────────────────────────────────────────────
+  if (!currentUser || !currentUser.isSuperAdmin || !currentUser.adminToken) {
     return (
-      <div style={{ background: C.background }} className="flex min-h-screen items-center justify-center p-4">
-        <div style={{ background: C.surfaceContainerLowest, borderColor: C.errorContainer }} className="rounded-2xl border p-8 shadow-lg text-center max-w-sm">
-          <div style={{ background: C.errorContainer, color: C.error }} className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl text-2xl">⛔</div>
-          <p style={{ color: C.error }} className="font-bold text-lg mb-2">غير مسموح بالدخول</p>
-          <p style={{ color: C.onSurfaceVariant }} className="text-sm mb-6">هذه الصفحة مخصصة للمشرف العام للنظام فقط</p>
+      <div style={{ background: C.background, direction: 'rtl' }} className="flex min-h-screen items-center justify-center p-4">
+        <div style={{ background: C.surfaceContainerLowest, borderColor: C.outlineVariant }} className="w-full max-w-md rounded-2xl border p-8 shadow-xl">
+          <div className="text-center mb-6">
+            <div style={{ background: C.secondaryFixed, color: C.secondary }} className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-bold">🔐</div>
+            <h1 style={{ color: C.primary }} className="font-bold text-xl mb-1">دخول الأدمن الرئيسي للسيستم</h1>
+            <p style={{ color: C.onSurfaceVariant }} className="text-xs">
+              {currentUser && !currentUser.isSuperAdmin
+                ? `الحساب الحالي (${currentUser.name}) هو حساب مدرس/مساعد وليس مشرفاً عاماً. سجل الدخول بحساب الأدمن الرئيسي للمتابعة.`
+                : 'هذه اللوحة محمية ومخصصة للمشرف العام فقط.'}
+            </p>
+          </div>
+
+          {adminLoginError && (
+            <div style={{ background: C.errorContainer, color: C.error }} className="mb-4 rounded-xl p-3 text-xs font-bold text-center">
+              {adminLoginError}
+            </div>
+          )}
+
+          <form onSubmit={handleSuperAdminLogin} className="space-y-4">
+            <div>
+              <label style={{ color: C.onSurface }} className="block text-xs font-bold mb-1.5">اسم مستخدم الأدمن</label>
+              <input
+                type="text"
+                value={adminLoginUser}
+                onChange={e => setAdminLoginUser(e.target.value)}
+                placeholder="admin"
+                dir="ltr"
+                style={{ borderColor: C.outlineVariant, color: C.onSurface, background: C.surface }}
+                className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label style={{ color: C.onSurface }} className="block text-xs font-bold mb-1.5">كلمة مرور الأدمن</label>
+              <input
+                type="password"
+                value={adminLoginPass}
+                onChange={e => setAdminLoginPass(e.target.value)}
+                placeholder="••••••••"
+                dir="ltr"
+                style={{ borderColor: C.outlineVariant, color: C.onSurface, background: C.surface }}
+                className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none"
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={adminLoginLoading}
+              style={{ background: C.secondary, color: C.onSecondary }}
+              className="w-full rounded-xl py-3 text-sm font-bold hover:opacity-90 transition-opacity disabled:opacity-60 cursor-pointer"
+            >
+              {adminLoginLoading ? 'جاري التحقق...' : 'دخول لوحة الأدمن'}
+            </button>
+          </form>
+
           <button
-            style={{ background: C.secondary, color: C.onSecondary }}
-            className="rounded-xl px-6 py-2.5 text-sm font-bold hover:opacity-90 transition-opacity"
-            onClick={() => router.push('/login')}
+            type="button"
+            style={{ color: C.onSurfaceVariant }}
+            className="mt-4 w-full text-center text-xs font-semibold hover:underline cursor-pointer"
+            onClick={() => router.push('/years')}
           >
-            العودة لتسجيل الدخول
+            العودة إلى لوحة السنوات الدراسية
           </button>
         </div>
       </div>
     );
   }
 
-  const adminCount = users.filter((u: any) => u.role === 'admin').length;
+  const adminCount = users.filter((u: any) => u.role === 'admin' && !u.isSuperAdmin).length;
   const assistantCount = users.filter((u: any) => u.role === 'assistant').length;
 
   return (
@@ -963,6 +1099,11 @@ export default function AdminUsersPage() {
                                 <button title="تسجيل دفعة" onClick={() => openPayment(u)} style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.outlineVariant}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.onSurfaceVariant, transition: 'all 0.15s' }}>
                                   <span className="mat-icon" style={{ fontSize: 15 }}>payments</span>
                                 </button>
+                                {!u.isSuperAdmin && (
+                                  <button title="حذف الحساب" onClick={() => handleDeleteUser(u)} style={{ width: 30, height: 30, borderRadius: 6, border: `1px solid ${C.errorContainer}`, background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.error, transition: 'all 0.15s' }}>
+                                    <span className="mat-icon" style={{ fontSize: 15 }}>delete</span>
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>

@@ -86,11 +86,15 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const contentType = request.headers.get('content-type');
+    const authorization = request.headers.get('authorization');
     const bodyBuffer = await request.arrayBuffer();
 
     const headers: Record<string, string> = {};
     if (contentType) {
       headers['Content-Type'] = contentType;
+    }
+    if (authorization) {
+      headers['Authorization'] = authorization;
     }
 
     const res = await fetch(buildTargetUrl(request), {

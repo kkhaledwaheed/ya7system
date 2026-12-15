@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     passwordHash VARCHAR(255) NOT NULL,
     name VARCHAR(100) NOT NULL,
     role ENUM('admin', 'assistant') NOT NULL,
+    isSuperAdmin TINYINT(1) NOT NULL DEFAULT 0,
     teacherUsername VARCHAR(50) NULL,
     profileImage TEXT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',

@@ -3,7 +3,7 @@
 // Configured to accept connections from any domain (CORS Allowed)
 
 header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-Admin-Secret");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Content-Type: application/json; charset=UTF-8");
 
@@ -150,6 +150,11 @@ try {
     $checkUserCreatedAtCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'createdAt'");
     if ($checkUserCreatedAtCol->rowCount() === 0) {
         $pdo->exec("ALTER TABLE users ADD COLUMN createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+    }
+
+    $checkUserSuperAdminCol = $pdo->query("SHOW COLUMNS FROM users LIKE 'isSuperAdmin'");
+    if ($checkUserSuperAdminCol->rowCount() === 0) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN isSuperAdmin TINYINT(1) NOT NULL DEFAULT 0");
     }
 
     $checkUsersTeacherFk = $pdo->query("SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'teacherUsername' LIMIT 1");
@@ -342,6 +347,7 @@ function enrichUserSubscriptionMeta($user) {
     $user['isExpired'] = $isExpired;
     $user['remainingDays'] = $remainingDays;
     $user['linkedCenter'] = $user['linkedCenter'] ?? null;
+    $user['isSuperAdmin'] = !empty($user['isSuperAdmin']) && ((int)$user['isSuperAdmin'] === 1 || $user['isSuperAdmin'] === true);
     return $user;
 }
 
@@ -393,6 +399,126 @@ function evaluateUserLoginAccess($pdo, $user) {
     return ['allowed' => true, 'expired' => false, 'user' => $meta];
 }
 
+function getMimiAdminSecret() {
+    static $cached = null;
+    if ($cached !== null) return $cached;
+
+    $secretFile = __DIR__ . '/admin_secret.php';
+    if (file_exists($secretFile)) {
+        $data = include $secretFile;
+        if (is_array($data) && !empty($data['secret'])) {
+            $cached = (string)$data['secret'];
+            return $cached;
+        }
+    }
+
+    $envSecret = getenv('MIMI_ADMIN_SECRET');
+    if ($envSecret && strlen($envSecret) >= 16) {
+        $cached = $envSecret;
+        return $cached;
+    }
+
+    $generated = bin2hex(random_bytes(32));
+    @file_put_contents($secretFile, "<?php\nreturn ['secret' => '" . $generated . "'];\n");
+    @chmod($secretFile, 0640);
+    $cached = $generated;
+    return $cached;
+}
+
+function getRequestHeaderValue($name) {
+    $lowerName = strtolower($name);
+    if (function_exists('getallheaders')) {
+        foreach (getallheaders() as $k => $v) {
+            if (strtolower($k) === $lowerName) return trim((string)$v);
+        }
+    }
+    $serverKey = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
+    if (!empty($_SERVER[$serverKey])) {
+        return trim((string)$_SERVER[$serverKey]);
+    }
+    if ($lowerName === 'authorization' && !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        return trim((string)$_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+    }
+    return '';
+}
+
+function base64UrlEncode($str) {
+    return rtrim(strtr(base64_encode($str), '+/', '-_'), '=');
+}
+
+function base64UrlDecode($str) {
+    $pad = strlen($str) % 4;
+    if ($pad) $str .= str_repeat('=', 4 - $pad);
+    return base64_decode(strtr($str, '-_', '+/'));
+}
+
+function issueAdminToken($username) {
+    $payload = json_encode([
+        'username' => $username,
+        'isSuperAdmin' => true,
+        'exp' => time() + (7 * 86400)
+    ], JSON_UNESCAPED_UNICODE);
+    $payloadB64 = base64UrlEncode($payload);
+    $sig = hash_hmac('sha256', $payloadB64, getMimiAdminSecret());
+    return $payloadB64 . '.' . $sig;
+}
+
+function verifyAdminToken($token) {
+    if (!$token || strpos($token, '.') === false) return null;
+    $parts = explode('.', $token, 2);
+    if (count($parts) !== 2) return null;
+    [$payloadB64, $sig] = $parts;
+    $expected = hash_hmac('sha256', $payloadB64, getMimiAdminSecret());
+    if (!hash_equals($expected, $sig)) return null;
+    $decoded = json_decode(base64UrlDecode($payloadB64), true);
+    if (!is_array($decoded) || empty($decoded['username']) || empty($decoded['isSuperAdmin'])) return null;
+    if (empty($decoded['exp']) || (int)$decoded['exp'] < time()) return null;
+    return $decoded;
+}
+
+function requireSystemAdmin($pdo) {
+    $providedSecret = getRequestHeaderValue('X-Admin-Secret');
+    $expectedSecret = getMimiAdminSecret();
+    if ($providedSecret !== '' && hash_equals($expectedSecret, $providedSecret)) {
+        return ['via' => 'secret', 'username' => 'ya7edu_bridge'];
+    }
+
+    $authHeader = getRequestHeaderValue('Authorization');
+    if (stripos($authHeader, 'Bearer ') === 0) {
+        $token = trim(substr($authHeader, 7));
+        $claims = verifyAdminToken($token);
+        if ($claims) {
+            $stmt = $pdo->prepare("SELECT username, isSuperAdmin, status FROM users WHERE username = ? LIMIT 1");
+            $stmt->execute([$claims['username']]);
+            $row = $stmt->fetch();
+            if ($row && (int)$row['isSuperAdmin'] === 1 && strtoupper((string)($row['status'] ?? 'ACTIVE')) === 'ACTIVE') {
+                return ['via' => 'token', 'username' => $row['username']];
+            }
+        }
+    }
+
+    http_response_code(401);
+    echo json_encode(['error' => 'غير مصرح لك بتنفيذ هذا الإجراء الإداري. يرجى تسجيل الدخول بحساب الأدمن الرئيسي.']);
+    exit;
+}
+
+function verifyAndUpgradePassword($pdo, $username, $plainPassword, $storedHash) {
+    $stored = (string)$storedHash;
+    if ($stored === '') return false;
+    if (strpos($stored, '$2y$') === 0 || strpos($stored, '$2a$') === 0 || strpos($stored, '$2b$') === 0) {
+        return password_verify($plainPassword, $stored);
+    }
+    if (hash_equals($stored, (string)$plainPassword)) {
+        $newHash = password_hash($plainPassword, PASSWORD_BCRYPT);
+        if ($newHash) {
+            $upd = $pdo->prepare("UPDATE users SET passwordHash = ? WHERE username = ?");
+            $upd->execute([$newHash, $username]);
+        }
+        return true;
+    }
+    return false;
+}
+
 $method = $_SERVER['REQUEST_METHOD'];
 
 // Fast WhatsApp status check in GET
@@ -409,7 +535,7 @@ if ($method === 'GET' && isset($_GET['action']) && $_GET['action'] === 'checkSes
         echo json_encode(['valid' => false, 'error' => 'اسم المستخدم مطلوب']);
         exit;
     }
-    $stmt = $pdo->prepare("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? LIMIT 1");
+    $stmt = $pdo->prepare("SELECT username, name, role, isSuperAdmin, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? LIMIT 1");
     $stmt->execute([$username]);
     $user = $stmt->fetch();
     if (!$user) {
@@ -440,7 +566,7 @@ if ($method === 'GET') {
         $teacherUsernameScope = trim((string)($_GET['teacherUsername'] ?? ''));
 
         // 1. Fetch Users
-        $stmt = $pdo->query("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users");
+        $stmt = $pdo->query("SELECT username, name, role, isSuperAdmin, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users");
         $usersRaw = $stmt->fetchAll();
         $users = array_map('enrichUserSubscriptionMeta', $usersRaw);
 
@@ -1055,15 +1181,16 @@ if ($method === 'POST') {
             $username = trim((string)($body['username'] ?? ''));
             $password = (string)($body['password'] ?? '');
 
-            $stmt = $pdo->prepare("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? AND passwordHash = ?");
-            $stmt->execute([$username, $password]);
+            $stmt = $pdo->prepare("SELECT username, passwordHash, name, role, isSuperAdmin, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? LIMIT 1");
+            $stmt->execute([$username]);
             $user = $stmt->fetch();
 
-            if (!$user) {
+            if (!$user || !verifyAndUpgradePassword($pdo, $username, $password, $user['passwordHash'] ?? '')) {
                 http_response_code(401);
                 echo json_encode(['error' => 'اسم المستخدم أو كلمة المرور غير صحيحة']);
                 exit;
             }
+            unset($user['passwordHash']);
 
             $access = evaluateUserLoginAccess($pdo, $user);
             if (!$access['allowed']) {
@@ -1076,12 +1203,17 @@ if ($method === 'POST') {
                 exit;
             }
 
-            echo json_encode($access['user']);
+            $responseUser = $access['user'];
+            if (!empty($responseUser['isSuperAdmin'])) {
+                $responseUser['adminToken'] = issueAdminToken($responseUser['username']);
+            }
+            echo json_encode($responseUser);
             exit;
         }
 
         // 2. ACTION: CREATE USER (teacher/admin/assistant)
         if ($action === 'createUser') {
+            requireSystemAdmin($pdo);
             $name = trim((string)($body['name'] ?? ''));
             $username = trim((string)($body['username'] ?? ''));
             $password = trim((string)($body['password'] ?? ''));
@@ -1117,7 +1249,7 @@ if ($method === 'POST') {
 
             if (strlen($username) > 50) {
                 http_response_code(400);
-                echo json_encode(['error' => 'اسم المستخدم في نظام MAMI يجب ألا يتجاوز 50 حرفاً']);
+                echo json_encode(['error' => 'اسم المستخدم في السيستم يجب ألا يتجاوز 50 حرفاً']);
                 exit;
             }
 
@@ -1129,7 +1261,7 @@ if ($method === 'POST') {
 
             if ($role === 'assistant' && !$teacherUsername) {
                 http_response_code(400);
-                echo json_encode(['error' => 'يجب اختيار مدرس للـ حساب المساعد']);
+                echo json_encode(['error' => 'يجب اختيار مدرس للحساب المساعد']);
                 exit;
             }
 
@@ -1141,7 +1273,7 @@ if ($method === 'POST') {
             $check->execute([$username]);
             if ($check->fetchColumn()) {
                 http_response_code(409);
-                echo json_encode(['error' => 'اسم المستخدم موجود مسبقًا في نظام MAMI']);
+                echo json_encode(['error' => 'اسم المستخدم موجود مسبقًا في السيستم']);
                 exit;
             }
 
@@ -1156,13 +1288,15 @@ if ($method === 'POST') {
                 }
             }
 
-            $stmt = $pdo->prepare("INSERT INTO users (username, passwordHash, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            $stmt->execute([$username, $password, $name, $role, $teacherUsername, $profileImage, $status, $validityType, $validityDurationLabel, $validityExpiresAt]);
+            $passwordBcrypt = password_hash($password, PASSWORD_BCRYPT);
+            $stmt = $pdo->prepare("INSERT INTO users (username, passwordHash, name, role, isSuperAdmin, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)");
+            $stmt->execute([$username, $passwordBcrypt, $name, $role, $teacherUsername, $profileImage, $status, $validityType, $validityDurationLabel, $validityExpiresAt]);
 
             $createdUser = enrichUserSubscriptionMeta([
                 'username' => $username,
                 'name' => $name,
                 'role' => $role,
+                'isSuperAdmin' => 0,
                 'teacherUsername' => $teacherUsername,
                 'profileImage' => $profileImage,
                 'status' => $status,
@@ -1178,6 +1312,7 @@ if ($method === 'POST') {
 
         // 2b. ACTION: UPDATE USER SUBSCRIPTION / STATUS / CREDENTIALS
         if ($action === 'updateUserSubscription') {
+            requireSystemAdmin($pdo);
             $username = trim((string)($body['username'] ?? ''));
             if ($username === '') {
                 http_response_code(400);
@@ -1190,7 +1325,7 @@ if ($method === 'POST') {
             $existing = $existingStmt->fetch();
             if (!$existing) {
                 http_response_code(404);
-                echo json_encode(['error' => 'المستخدم غير موجود في نظام MAMI']);
+                echo json_encode(['error' => 'المستخدم غير موجود في السيستم']);
                 exit;
             }
 
@@ -1203,7 +1338,23 @@ if ($method === 'POST') {
             }
             if (isset($body['password']) && trim((string)$body['password']) !== '') {
                 $fields[] = "passwordHash = ?";
-                $params[] = trim((string)$body['password']);
+                $params[] = password_hash(trim((string)$body['password']), PASSWORD_BCRYPT);
+            }
+            if (isset($body['teacherUsername'])) {
+                $tUser = trim((string)($body['teacherUsername'] ?? ''));
+                if ($tUser !== '') {
+                    $chkT = $pdo->prepare("SELECT 1 FROM users WHERE username = ? AND role = 'admin'");
+                    $chkT->execute([$tUser]);
+                    if (!$chkT->fetchColumn()) {
+                        http_response_code(400);
+                        echo json_encode(['error' => 'المدرس المختار غير موجود']);
+                        exit;
+                    }
+                    $fields[] = "teacherUsername = ?";
+                    $params[] = $tUser;
+                } else {
+                    $fields[] = "teacherUsername = NULL";
+                }
             }
             if (isset($body['profileImage'])) {
                 $img = trim((string)$body['profileImage']);
@@ -1254,7 +1405,7 @@ if ($method === 'POST') {
                 $upd->execute($params);
             }
 
-            $refetch = $pdo->prepare("SELECT username, name, role, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? LIMIT 1");
+            $refetch = $pdo->prepare("SELECT username, name, role, isSuperAdmin, teacherUsername, profileImage, status, validityType, validityDurationLabel, validityExpiresAt, linkedCenter, createdAt FROM users WHERE username = ? LIMIT 1");
             $refetch->execute([$username]);
             $updated = $refetch->fetch();
 
@@ -1262,8 +1413,37 @@ if ($method === 'POST') {
             exit;
         }
 
+        // 2b-delete. ACTION: DELETE USER (teacher or assistant, never superadmin)
+        if ($action === 'deleteUser') {
+            requireSystemAdmin($pdo);
+            $username = trim((string)($body['username'] ?? ''));
+            if ($username === '') {
+                http_response_code(400);
+                echo json_encode(['error' => 'اسم المستخدم مطلوب']);
+                exit;
+            }
+            $chk = $pdo->prepare("SELECT username, isSuperAdmin FROM users WHERE username = ? LIMIT 1");
+            $chk->execute([$username]);
+            $targetUser = $chk->fetch();
+            if (!$targetUser) {
+                http_response_code(404);
+                echo json_encode(['error' => 'الحساب غير موجود']);
+                exit;
+            }
+            if ((int)$targetUser['isSuperAdmin'] === 1) {
+                http_response_code(403);
+                echo json_encode(['error' => 'لا يمكن حذف حساب الأدمن الرئيسي']);
+                exit;
+            }
+            $del = $pdo->prepare("DELETE FROM users WHERE username = ?");
+            $del->execute([$username]);
+            echo json_encode(['success' => true, 'username' => $username]);
+            exit;
+        }
+
         // 2c. ACTION: LINK USER TO CENTER (JSON handler for admin page)
         if ($action === 'linkCenter') {
+            requireSystemAdmin($pdo);
             $username = trim((string)($body['username'] ?? ''));
             $center = trim((string)($body['center'] ?? ($body['linkedCenter'] ?? '')));
             if ($username === '') {
