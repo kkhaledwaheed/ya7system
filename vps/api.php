@@ -3,7 +3,7 @@
 // Configured to accept connections from any domain (CORS Allowed)
 
 header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-Admin-Secret");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-Admin-Secret, X-Bridge-Token");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Content-Type: application/json; charset=UTF-8");
 
@@ -481,6 +481,21 @@ function requireSystemAdmin($pdo) {
     $expectedSecret = getMimiAdminSecret();
     if ($providedSecret !== '' && hash_equals($expectedSecret, $providedSecret)) {
         return ['via' => 'secret', 'username' => 'ya7edu_bridge'];
+    }
+
+    $bridgeToken = getRequestHeaderValue('X-Bridge-Token');
+    if ($bridgeToken !== '' && strlen($bridgeToken) >= 32) {
+        try {
+            $bStmt = $pdo->prepare("SELECT token FROM ya7edu_db.SystemBridgeToken WHERE token = ? AND expiresAt > NOW() LIMIT 1");
+            $bStmt->execute([$bridgeToken]);
+            if ($bStmt->fetchColumn()) {
+                $delB = $pdo->prepare("DELETE FROM ya7edu_db.SystemBridgeToken WHERE token = ?");
+                $delB->execute([$bridgeToken]);
+                return ['via' => 'bridge_token', 'username' => 'ya7edu_bridge'];
+            }
+        } catch (Exception $e) {
+            // Fall through to Bearer token check
+        }
     }
 
     $authHeader = getRequestHeaderValue('Authorization');
